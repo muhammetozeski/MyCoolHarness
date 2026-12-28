@@ -85,12 +85,14 @@ IDXGIDevice
 CreateJobObject
 SetInformationJobObject
 AssignProcessToJobObject
+OpenProcess
 CloseHandle
 SECURITY_ATTRIBUTES
 JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 JOBOBJECT_BASIC_LIMIT_INFORMATION
 JOBOBJECTINFOCLASS
 JOB_OBJECT_LIMIT
+PROCESS_ACCESS_RIGHTS
 
 // Native Shell File and Folder Dialogs (NativeDesktopDialogs)
 CoCreateInstance
@@ -107,7 +109,7 @@ SIGDN
 COMDLG_FILTERSPEC
 WIN32_ERROR
 
-// Win32 Clipboard Fallback and Global Memory (NativeDesktopDialogs)
+// Win32 Clipboard Fallback, Global Memory, and Screen Capture (NativeDesktopDialogs)
 OpenClipboard
 CloseClipboard
 IsClipboardFormatAvailable
@@ -117,3 +119,17 @@ GlobalLock
 GlobalUnlock
 GlobalSize
 HGLOBAL
+GetSystemMetrics
+SYSTEM_METRICS_INDEX
+GetDC
+ReleaseDC
+CreateCompatibleDC
+DeleteDC
+CreateCompatibleBitmap
+SelectObject
+BitBlt
+GetDIBits
+BITMAPINFO
+BITMAPINFOHEADER
+BI_COMPRESSION
+DIB_USAGE
