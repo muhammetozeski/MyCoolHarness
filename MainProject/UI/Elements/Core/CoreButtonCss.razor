@@ -7,6 +7,6 @@
     :where(.@(CoreButtonClasses.Bare),.@(CoreButtonClasses.Compact)){display:inline-block}
     .@(CoreButtonClasses.Full){display:flex;width:@(AppMeasures.Percent.Full)%}
     .@(CoreButtonClasses.Standard):active:not(:disabled){transform:scale(0.98)}
-    .@(CoreButtonClasses.Base):disabled{cursor:default;opacity:@AppMeasures.Opacity.Disabled}
+    .@(CoreButtonClasses.Base):disabled{cursor:default;background:@AppColors.SurfaceSubtle.ToRgbaHex(true);color:@AppColors.TextMuted.ToRgbaHex(true);border-color:@AppColors.ControlBorder.ToRgbaHex(true)}
 :where(.@(CoreButtonClasses.Bare)){background:transparent;border:0;color:inherit;padding:0}
 </style>

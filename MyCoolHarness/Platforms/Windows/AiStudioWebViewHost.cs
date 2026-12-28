@@ -167,10 +167,12 @@ public static class AiStudioWebViewHost
         bool applied = await AiStudioSessionWindow.RunOnDispatcherAsync(
             entry.HostDispatcherQueue,
             () => Task.FromResult(visible ? AiStudioSessionWindow.ApplyVisible(entry) : AiStudioSessionWindow.ApplyStealthHidden(entry)),
-            timeoutCts.Token).WaitAsync(timeoutCts.Token);
+            timeoutCts.Token,
+            entry.InPrivate).WaitAsync(timeoutCts.Token);
 
         if (!applied)
         {
+            using IDisposable? scope = entry.InPrivate ? BeginEphemeralScope() : null;
             Log($"[AiStudioWebViewHost] Window visibility change (visible={visible}) did not complete cleanly for '{sessionId}'.", LogLevel.Warning, isRun: IsLogEnabled);
         }
 
@@ -193,6 +195,7 @@ public static class AiStudioWebViewHost
 
         try
         {
+            using IDisposable? scope = entry.InPrivate ? BeginEphemeralScope() : null;
             return await AiStudioSessionWindow.EvaluateCdpRuntimeAsync(entry, jsExpression, true, ct).WaitAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -201,6 +204,7 @@ public static class AiStudioWebViewHost
         }
         catch (Exception ex)
         {
+            using IDisposable? scope = entry.InPrivate ? BeginEphemeralScope() : null;
             Log($"[AiStudioWebViewHost] EvaluateScriptAsync failed for '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             throw;
         }
@@ -248,6 +252,7 @@ public static class AiStudioWebViewHost
         }
         catch (Exception ex)
         {
+            using IDisposable? scope = entry.InPrivate ? BeginEphemeralScope() : null;
             Log($"[AiStudioWebViewHost] Auth check failed on '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             bool preservedAuth = LastStatuses.TryGetValue(sessionId, out AiStudioBridgeStatus? known) && known.IsAuthenticated;
             return new AiStudioBridgeStatus(
@@ -314,6 +319,7 @@ public static class AiStudioWebViewHost
             }
             catch (Exception ex)
             {
+                using IDisposable? scope = entry.InPrivate ? BeginEphemeralScope() : null;
                 Log($"[AiStudioWebViewHost] Failed closing session window '{entry.SessionId}' during teardown: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             }
         }

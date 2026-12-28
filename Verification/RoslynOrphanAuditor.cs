@@ -19,8 +19,6 @@ static partial class RoslynOrphanAuditor
         "ISetting",
         "ISettingSetup",
         "OperationStatus",
-        "NotificationType",
-        "NotificationService",
         "Resilience",
         "PageBase"
     };

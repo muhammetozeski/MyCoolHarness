@@ -160,6 +160,14 @@
     string _cacheReuseText = string.Empty;
     string _selectedModelPath = string.Empty;
     string _statusMessage = string.Empty;
+    string _observedExe = string.Empty;
+    string _observedPort = string.Empty;
+    string _observedModelsDir = string.Empty;
+    string _observedMmproj = string.Empty;
+    string _observedContext = string.Empty;
+    string _observedGpuLayers = string.Empty;
+    string _observedCacheReuse = string.Empty;
+    bool _storeSubscribed;
     bool _statusIsError;
     bool _isBusy;
 
@@ -167,13 +175,41 @@
     protected override void OnInitialized()
     {
         base.OnInitialized();
-        _exePath = Settings.LlamaServerExecutablePath.Value ?? string.Empty;
-        _portText = Settings.LlamaServerPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _modelsDir = Settings.GgufModelsDirectory.Value ?? string.Empty;
-        _mmprojPath = Settings.LlamaMmprojPath.Value ?? string.Empty;
-        _contextText = Settings.LlamaContextLength.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _gpuLayers = Settings.LlamaGpuLayers.Value ?? "auto";
-        _cacheReuseText = Settings.LlamaCacheReuseTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        SyncFormFromSettings(forceAll: true);
+        if (!_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged += HandleExternalSettingsChanged;
+            _storeSubscribed = true;
+        }
+    }
+
+    void HandleExternalSettingsChanged()
+    {
+        if (SyncFormFromSettings(forceAll: false))
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    bool SyncFormFromSettings(bool forceAll)
+    {
+        bool changed = false;
+        changed |= SyncField(Settings.LlamaServerExecutablePath.Value ?? string.Empty, ref _observedExe, ref _exePath, forceAll);
+        changed |= SyncField(Settings.LlamaServerPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), ref _observedPort, ref _portText, forceAll);
+        changed |= SyncField(Settings.GgufModelsDirectory.Value ?? string.Empty, ref _observedModelsDir, ref _modelsDir, forceAll);
+        changed |= SyncField(Settings.LlamaMmprojPath.Value ?? string.Empty, ref _observedMmproj, ref _mmprojPath, forceAll);
+        changed |= SyncField(Settings.LlamaContextLength.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), ref _observedContext, ref _contextText, forceAll);
+        changed |= SyncField(Settings.LlamaGpuLayers.Value ?? "auto", ref _observedGpuLayers, ref _gpuLayers, forceAll);
+        changed |= SyncField(Settings.LlamaCacheReuseTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), ref _observedCacheReuse, ref _cacheReuseText, forceAll);
+        return changed;
+    }
+
+    static bool SyncField(string latest, ref string observed, ref string field, bool forceAll)
+    {
+        if (!forceAll && string.Equals(latest, observed, StringComparison.Ordinal)) return false;
+        observed = latest;
+        field = latest;
+        return true;
     }
 
     string ResolveSelectedModelPath(IReadOnlyList<ModelDescriptor> models)
@@ -271,5 +307,15 @@
     bool Fail(string message) { _statusMessage = message; _statusIsError = true; return false; }
 
     /// <inheritdoc />
-    public override void Dispose() { _lifetimeCts.Cancel(); _lifetimeCts.Dispose(); base.Dispose(); }
+    public override void Dispose()
+    {
+        if (_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged -= HandleExternalSettingsChanged;
+            _storeSubscribed = false;
+        }
+        _lifetimeCts.Cancel();
+        _lifetimeCts.Dispose();
+        base.Dispose();
+    }
 }

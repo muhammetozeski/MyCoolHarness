@@ -8,12 +8,15 @@
     <div class="sidebar-top-actions">
         <div class="sidebar-heading-row">
             <span class="sidebar-heading">@Strings.SidebarSessionsTitle</span>
-            <CoreButton Appearance="ControlAppearance.Compact"
-                        CustomClass="sidebar-vault-btn"
-                        title="@Strings.HeaderPasswordVault"
-                        OnClick="OpenPasswordVault">
-                @(IsVaultUnlocked ? "🔓 " + Strings.SidebarVaultUnlocked : "🔒 " + Strings.SidebarVaultLocked)
-            </CoreButton>
+            @if (ShowVaultLockBadge)
+            {
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="sidebar-vault-btn"
+                            title="@Strings.HeaderPasswordVault"
+                            OnClick="OpenPasswordVault">
+                    @(IsVaultUnlocked ? "🔓 " + Strings.SidebarVaultUnlocked : "🔒 " + Strings.SidebarVaultLocked)
+                </CoreButton>
+            }
         </div>
 
         <Stack Direction="@Stack.Directions.Row" Space="@AppMeasures.Space.Px6" Wrap="false" CustomClass="sidebar-create-row">
@@ -147,6 +150,10 @@
     string? ActiveSessionId => HarnessWorkspaceStore.Shared.ActiveSession?.Id;
 
     bool IsVaultUnlocked => HarnessWorkspaceStore.Shared.IsPasswordVaultUnlocked;
+
+    bool ShowVaultLockBadge =>
+        string.Equals(Settings.SessionEncryptionMode.Value, nameof(SessionEncryptionMode.UserPassword), StringComparison.OrdinalIgnoreCase) ||
+        SessionCryptoService.Shared.HasPasswordSessionFiles();
 
     IReadOnlyList<SessionSummary> FilteredSessions
     {

@@ -79,6 +79,10 @@
   <s name="OnboardingStepStartDesc">Type a prompt, drop files, or attach a screenshot.</s>
   <s name="OnboardingStartButton">Start First Chat</s>
   <s name="OnboardingConfigureProviders">Provider Settings</s>
+  <s name="OnboardingStepRules">3. AGENTS.md Rules</s>
+  <s name="OnboardingQuickPrompt1">Analyze project structure and summarize key modules</s>
+  <s name="OnboardingQuickPrompt2">Check git status and review uncommitted changes</s>
+  <s name="OnboardingQuickPrompt3">Run build and fix any compiler warnings or errors</s>
 
   <s name="ProviderLabel">Provider</s>
   <s name="ProviderAiStudioWeb">AI Studio Web</s>

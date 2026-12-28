@@ -17,6 +17,7 @@ else
 <CoreInputCss />
 
 @code {
+    const bool IsLogEnabled = true;
     [Parameter] public string Type { get; set; } = "text";
     [Parameter] public string Placeholder { get; set; } = string.Empty;
     [Parameter] public string Icon { get; set; } = string.Empty;
@@ -68,9 +69,13 @@ else
             {
                 await DomElement.SyncTextareaHeightAsync(MaxHeightPx);
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
             {
-                // Element may not yet be connected during rapid unmount transitions.
+                Log($"CoreInput initial height sync skipped during teardown: {ex.GetType().Name}", LogLevel.Debug, isRun: IsLogEnabled);
+            }
+            catch (JSException ex)
+            {
+                Log($"CoreInput initial height sync failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             }
         }
     }
@@ -137,9 +142,13 @@ else
             {
                 await DomElement.SyncTextareaHeightAsync(MaxHeightPx);
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
             {
-                // Ignore transient disconnect while typing during navigation/unmount.
+                Log($"CoreInput height sync skipped during teardown: {ex.GetType().Name}", LogLevel.Debug, isRun: IsLogEnabled);
+            }
+            catch (JSException ex)
+            {
+                Log($"CoreInput height sync failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             }
         }
 
@@ -182,9 +191,10 @@ else
         {
             _keyFilterSubscription = await DomElement.AttachPreventDefaultKeysAsync(PreventDefaultKeys, AllowShiftBypass);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
         {
             _lastKeysSignature = string.Empty;
+            Log($"CoreInput key filter attach failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
         }
     }
 

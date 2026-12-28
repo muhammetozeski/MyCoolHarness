@@ -162,6 +162,14 @@ public static class Strings
     public static string OnboardingStartButton = "İlk Sohbeti Başlat";
     /// <summary>Button opening provider settings from onboarding.</summary>
     public static string OnboardingConfigureProviders = "Sağlayıcı Ayarları";
+    /// <summary>Step title for the AGENTS.md rules card on onboarding.</summary>
+    public static string OnboardingStepRules = "3. AGENTS.md Kuralları";
+    /// <summary>First localized quick-start prompt chip shown on onboarding.</summary>
+    public static string OnboardingQuickPrompt1 = "Proje yapısını analiz et ve temel modülleri özetle";
+    /// <summary>Second localized quick-start prompt chip shown on onboarding.</summary>
+    public static string OnboardingQuickPrompt2 = "Git durumunu kontrol et ve kaydedilmemiş değişiklikleri incele";
+    /// <summary>Third localized quick-start prompt chip shown on onboarding.</summary>
+    public static string OnboardingQuickPrompt3 = "Derlemeyi çalıştır ve uyarı veya hataları düzelt";
 
     // Provider selector.
     /// <summary>Label for the LLM provider selector.</summary>

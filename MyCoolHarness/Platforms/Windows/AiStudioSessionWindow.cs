@@ -106,8 +106,9 @@ internal static class AiStudioSessionWindow
     {
         BrowserIdentityProfile profile = BrowserIdentityCatalog.GetById(Settings.AiStudioBrowserIdentity.Value);
         string targetUrl = ResolveTargetUrl(initialUrl);
+        using IDisposable? ephemeralScope = inPrivate ? BeginEphemeralScope() : null;
         SessionWindowEntry entry = await RunOnDispatcherAsync(uiQueue, () =>
-            Task.FromResult(CreateWindowEntryOnUiThread(sessionId, inPrivate, profile, targetUrl, uiQueue, onClosed)), ct).WaitAsync(ct);
+            Task.FromResult(CreateWindowEntryOnUiThread(sessionId, inPrivate, profile, targetUrl, uiQueue, onClosed)), ct, inPrivate).WaitAsync(ct);
 
         try
         {
@@ -119,15 +120,15 @@ internal static class AiStudioSessionWindow
                     if (inPrivate) controllerOptions.IsInPrivateModeEnabled = true;
                     await webView.EnsureCoreWebView2Async(sharedEnvironment, controllerOptions).AsTask().WaitAsync(token);
                     return true;
-                }, token).WaitAsync(token),
+                }, token, inPrivate).WaitAsync(token),
                 static ex => ex is COMException or TimeoutException,
                 cancellationToken: ct,
                 retryCount: CoreInitRetryCount,
                 attemptTimeout: TimeSpan.FromSeconds(CoreInitAttemptTimeoutSeconds),
                 totalTimeout: TimeSpan.FromSeconds(CoreInitTotalTimeoutSeconds)).WaitAsync(ct);
 
-            await RunOnDispatcherAsync(uiQueue, () => ConfigureInitializedCoreAsync(entry, profile, targetUrl, ct), ct).WaitAsync(ct);
-            Log($"[AiStudioSessionWindow] Created session '{sessionId}' (inPrivate={inPrivate}, identity={profile.Id}, url='{targetUrl}').", isRun: IsLogEnabled);
+            await RunOnDispatcherAsync(uiQueue, () => ConfigureInitializedCoreAsync(entry, profile, targetUrl, ct), ct, inPrivate).WaitAsync(ct);
+            LogForSession(inPrivate, $"[AiStudioSessionWindow] Created session '{sessionId}' (inPrivate={inPrivate}, identity={profile.Id}, url='{targetUrl}').");
             return entry;
         }
         catch
@@ -144,19 +145,20 @@ internal static class AiStudioSessionWindow
     /// <returns>True when all required Win32 stealth style, opacity, and position calls succeeded.</returns>
     public static bool ApplyStealthHidden(SessionWindowEntry entry)
     {
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         if (entry.IsClosed || entry.WindowHandle.IsNull) return false;
-        if (!TryGetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, entry.SessionId, "ApplyStealthHidden", out nint exStyle)) return false;
-        if (!TrySetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle | (nint)StealthExStyleFlags, entry.SessionId, "ApplyStealthHidden")) return false;
+        if (!TryGetWindowLongPtr(entry, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, "ApplyStealthHidden", out nint exStyle)) return false;
+        if (!TrySetWindowLongPtr(entry, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle | (nint)StealthExStyleFlags, "ApplyStealthHidden")) return false;
         if (!PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA))
         {
-            Log($"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning);
             return false;
         }
 
         if (!PInvoke.SetWindowPos(entry.WindowHandle, HWND.Null, StealthX, StealthY, StealthWidth, StealthHeight,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED))
         {
-            Log($"[AiStudioSessionWindow] SetWindowPos failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetWindowPos failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning);
             return false;
         }
 
@@ -171,19 +173,20 @@ internal static class AiStudioSessionWindow
     /// <returns>True when opacity, extended style, and window positioning succeeded.</returns>
     public static bool ApplyVisible(SessionWindowEntry entry)
     {
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         if (entry.IsClosed || entry.WindowHandle.IsNull) return false;
         if (!PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA))
         {
-            Log($"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning);
             return false;
         }
 
-        if (!TryGetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, entry.SessionId, "ApplyVisible", out nint exStyle)) return false;
-        if (!TrySetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~(nint)StealthExStyleFlags, entry.SessionId, "ApplyVisible")) return false;
+        if (!TryGetWindowLongPtr(entry, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, "ApplyVisible", out nint exStyle)) return false;
+        if (!TrySetWindowLongPtr(entry, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~(nint)StealthExStyleFlags, "ApplyVisible")) return false;
         if (!PInvoke.SetWindowPos(entry.WindowHandle, HWND.Null, VisibleX, VisibleY, VisibleWidth, VisibleHeight,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW))
         {
-            Log($"[AiStudioSessionWindow] SetWindowPos failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetWindowPos failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning);
             return false;
         }
 
@@ -191,7 +194,7 @@ internal static class AiStudioSessionWindow
         _ = PInvoke.ShowWindow(entry.WindowHandle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
         if (!PInvoke.SetForegroundWindow(entry.WindowHandle))
         {
-            Log($"[AiStudioSessionWindow] SetForegroundWindow did not activate '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetForegroundWindow did not activate '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning);
         }
 
         entry.IsVisible = true;
@@ -249,7 +252,7 @@ internal static class AiStudioSessionWindow
                 if (queue.HasThreadAccess) Detach();
                 else _ = queue.TryEnqueue(Detach);
             }
-        }, ct).WaitAsync(ct);
+        }, ct, entry.InPrivate).WaitAsync(ct);
     }
 
     /// <summary>Invokes a Chrome DevTools Protocol method against the session window's <c>CoreWebView2</c> on its UI dispatcher.</summary>
@@ -270,7 +273,7 @@ internal static class AiStudioSessionWindow
             CoreWebView2 core = entry.WebView?.CoreWebView2
                 ?? throw new InvalidOperationException("AI Studio session CoreWebView2 instance is unavailable.");
             return await core.CallDevToolsProtocolMethodAsync(methodName, parametersJson).AsTask().WaitAsync(ct);
-        }, ct).WaitAsync(ct);
+        }, ct, entry.InPrivate).WaitAsync(ct);
     }
 
     /// <summary>Evaluates JavaScript through CDP <c>Runtime.evaluate</c>, throwing on CDP errors or JavaScript exceptions.</summary>
@@ -285,6 +288,7 @@ internal static class AiStudioSessionWindow
         bool awaitPromise,
         CancellationToken ct)
     {
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         string parametersJson = JsonSerializer.Serialize(new { expression = jsExpression, awaitPromise, returnByValue = true, userGesture = true });
         string responseJson = await CallCdpAsync(entry, "Runtime.evaluate", parametersJson, ct).WaitAsync(ct);
         AiStudioCdpUploader.ThrowIfCdpError(responseJson, "Runtime.evaluate");
@@ -293,7 +297,7 @@ internal static class AiStudioSessionWindow
         JsonElement root = doc.RootElement;
         if (AiStudioCdpUploader.TryGetCdpExceptionDetails(root, out string? exceptionText))
         {
-            Log($"[AiStudioSessionWindow] CDP Runtime.evaluate exception on '{entry.SessionId}': {exceptionText}", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] CDP Runtime.evaluate exception on '{entry.SessionId}': {exceptionText}", LogLevel.Warning);
             throw new InvalidOperationException($"CDP Runtime.evaluate exception on '{entry.SessionId}': {exceptionText}");
         }
 
@@ -311,18 +315,19 @@ internal static class AiStudioSessionWindow
     /// <returns>Task completing once close has been executed or timed out.</returns>
     public static async Task CloseEntryAsync(SessionWindowEntry entry)
     {
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         entry.IsClosed = true;
         entry.HasCoreWebView = false;
         DispatcherQueue? queue = entry.HostDispatcherQueue;
         if (queue is null || entry.Window is null) return;
-        if (queue.HasThreadAccess) { TryCloseWindow(entry.Window, entry.SessionId); return; }
+        if (queue.HasThreadAccess) { TryCloseWindow(entry.Window, entry.SessionId, entry.InPrivate); return; }
 
         using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(CloseTimeoutSeconds));
         await RunOnDispatcherAsync(queue, () =>
         {
-            TryCloseWindow(entry.Window, entry.SessionId);
+            TryCloseWindow(entry.Window, entry.SessionId, entry.InPrivate);
             return Task.FromResult(true);
-        }, timeoutCts.Token).WaitAsync(timeoutCts.Token);
+        }, timeoutCts.Token, entry.InPrivate).WaitAsync(timeoutCts.Token);
     }
 
     /// <summary>Runs an asynchronous delegate on the supplied WinUI <see cref="DispatcherQueue"/> with cancellation enforcement.</summary>
@@ -330,15 +335,21 @@ internal static class AiStudioSessionWindow
     /// <param name="queue">Target dispatcher queue.</param>
     /// <param name="action">Asynchronous callback to invoke on the queue thread.</param>
     /// <param name="ct">Optional cancellation token applied with <c>WaitAsync</c>.</param>
+    /// <param name="isEphemeral">When true, suppresses disk logs inside the queued dispatcher callback.</param>
     /// <returns>Result produced by <paramref name="action"/>.</returns>
-    public static Task<T> RunOnDispatcherAsync<T>(DispatcherQueue queue, Func<Task<T>> action, CancellationToken ct = default)
+    public static Task<T> RunOnDispatcherAsync<T>(DispatcherQueue queue, Func<Task<T>> action, CancellationToken ct = default, bool isEphemeral = false)
     {
         if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
-        if (queue.HasThreadAccess) return ct.CanBeCanceled ? action().WaitAsync(ct) : action();
+        if (queue.HasThreadAccess)
+        {
+            using IDisposable? scope = isEphemeral ? BeginEphemeralScope() : null;
+            return ct.CanBeCanceled ? action().WaitAsync(ct) : action();
+        }
 
         TaskCompletionSource<T> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool enqueued = queue.TryEnqueue(async () =>
         {
+            using IDisposable? scope = isEphemeral ? BeginEphemeralScope() : null;
             if (ct.IsCancellationRequested) { tcs.TrySetCanceled(ct); return; }
             try
             {
@@ -406,14 +417,14 @@ internal static class AiStudioSessionWindow
         AppWindow? appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow((nint)hwnd));
         if (appWindow is null)
         {
-            TryCloseWindow(window, sessionId);
+            TryCloseWindow(window, sessionId, inPrivate);
             throw new InvalidOperationException($"AppWindow could not be retrieved for AI Studio session '{sessionId}'.");
         }
 
         appWindow.Resize(new SizeInt32(StealthWidth, StealthHeight));
         if (!ApplyStealthHidden(entry))
         {
-            TryCloseWindow(window, sessionId);
+            TryCloseWindow(window, sessionId, inPrivate);
             throw new InvalidOperationException($"Failed to apply initial stealth window state for AI Studio session '{sessionId}'.");
         }
 
@@ -438,39 +449,45 @@ internal static class AiStudioSessionWindow
         return true;
     }
 
-    static bool TryGetWindowLongPtr(HWND hwnd, WINDOW_LONG_PTR_INDEX index, string sessionId, string context, out nint value)
+    static bool TryGetWindowLongPtr(SessionWindowEntry entry, WINDOW_LONG_PTR_INDEX index, string context, out nint value)
     {
         Marshal.SetLastPInvokeError(0);
-        value = PInvoke.GetWindowLongPtr(hwnd, index);
+        value = PInvoke.GetWindowLongPtr(entry.WindowHandle, index);
         int error = Marshal.GetLastWin32Error();
         if (value == 0 && error != 0)
         {
-            Log($"[AiStudioSessionWindow] GetWindowLongPtr failed during {context} for '{sessionId}' (Win32 error {error}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] GetWindowLongPtr failed during {context} for '{entry.SessionId}' (Win32 error {error}).", LogLevel.Warning);
             return false;
         }
 
         return true;
     }
 
-    static bool TrySetWindowLongPtr(HWND hwnd, WINDOW_LONG_PTR_INDEX index, nint value, string sessionId, string context)
+    static bool TrySetWindowLongPtr(SessionWindowEntry entry, WINDOW_LONG_PTR_INDEX index, nint value, string context)
     {
         Marshal.SetLastPInvokeError(0);
-        nint previous = PInvoke.SetWindowLongPtr(hwnd, index, value);
+        nint previous = PInvoke.SetWindowLongPtr(entry.WindowHandle, index, value);
         int error = Marshal.GetLastWin32Error();
         if (previous == 0 && error != 0)
         {
-            Log($"[AiStudioSessionWindow] SetWindowLongPtr failed during {context} for '{sessionId}' (Win32 error {error}).", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] SetWindowLongPtr failed during {context} for '{entry.SessionId}' (Win32 error {error}).", LogLevel.Warning);
             return false;
         }
 
         return true;
     }
 
-    static void TryCloseWindow(Microsoft.UI.Xaml.Window? window, string sessionId)
+    static void TryCloseWindow(Microsoft.UI.Xaml.Window? window, string sessionId, bool inPrivate)
     {
         if (window is null) return;
         try { window.Close(); }
-        catch (Exception ex) { Log($"[AiStudioSessionWindow] Failed closing window for '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); }
+        catch (Exception ex) { LogForSession(inPrivate, $"[AiStudioSessionWindow] Failed closing window for '{sessionId}': {ex.Message}", LogLevel.Warning); }
+    }
+
+    static void LogForSession(bool inPrivate, string message, LogLevel? level = null)
+    {
+        using IDisposable? scope = inPrivate ? BeginEphemeralScope() : null;
+        Log(message, level, isRun: IsLogEnabled);
     }
 
     static void WireCoreWebViewEvents(SessionWindowEntry entry, CoreWebView2 core)
@@ -479,6 +496,7 @@ internal static class AiStudioSessionWindow
         core.HistoryChanged += (_, _) => HandleUrlUpdated(entry, core.Source);
         core.NavigationCompleted += (sender, args) =>
         {
+            using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
             HandleUrlUpdated(entry, core.Source);
             if (!args.IsSuccess)
             {
@@ -493,6 +511,7 @@ internal static class AiStudioSessionWindow
 
     static async Task RefreshAuthStatusAfterNavigationAsync(SessionWindowEntry entry)
     {
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         try
         {
             using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(NavigationAuthCheckTimeoutSeconds));
@@ -500,7 +519,7 @@ internal static class AiStudioSessionWindow
         }
         catch (Exception ex)
         {
-            Log($"[AiStudioSessionWindow] Post-navigation DOM auth check failed for '{entry.SessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] Post-navigation DOM auth check failed for '{entry.SessionId}': {ex.Message}", LogLevel.Warning);
         }
     }
 
@@ -514,9 +533,10 @@ internal static class AiStudioSessionWindow
             uri.AbsolutePath.StartsWith("/prompts/", StringComparison.OrdinalIgnoreCase);
         if (!isAiStudioPromptUrl || string.Equals(entry.LastBroadcastPromptUrl, rawUrl, StringComparison.Ordinal)) return;
 
+        using IDisposable? ephemeralScope = entry.InPrivate ? BeginEphemeralScope() : null;
         entry.LastBroadcastPromptUrl = rawUrl;
         AiStudioBrowserBridge.RaiseSessionPromptUrlChanged(entry.SessionId, rawUrl);
-        Log($"[AiStudioSessionWindow] Session '{entry.SessionId}' prompt URL changed: '{rawUrl}'.", isRun: IsLogEnabled);
+        LogForSession(entry.InPrivate, $"[AiStudioSessionWindow] Session '{entry.SessionId}' prompt URL changed: '{rawUrl}'.");
     }
 }
 #endif

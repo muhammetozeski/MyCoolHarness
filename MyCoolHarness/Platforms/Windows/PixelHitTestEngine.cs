@@ -111,9 +111,21 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
         if (Disposed) return;
         Disposed = true;
         CaptureRunning = false;
-        try { SetClickThrough(false); } catch { }
-        try { CaptureSession?.Dispose(); } catch { }
-        try { FramePool?.Dispose(); } catch { }
+        try { SetClickThrough(false); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            Log($"[PixelHitTestEngine] Failed clearing click-through on dispose: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+        try { CaptureSession?.Dispose(); }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+        {
+            Log($"[PixelHitTestEngine] Failed disposing CaptureSession: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+        try { FramePool?.Dispose(); }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+        {
+            Log($"[PixelHitTestEngine] Failed disposing FramePool: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
         ReleaseGpuCacheTexture();
         for (int index = 0; index < StagingSlotCount; index++)
         {
@@ -268,7 +280,11 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             CaptureSession = FramePool.CreateCaptureSession(CaptureItem);
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
             {
-                try { CaptureSession.IsCursorCaptureEnabled = false; } catch { }
+                try { CaptureSession.IsCursorCaptureEnabled = false; }
+                catch (Exception ex) when (ex is COMException or NotImplementedException or InvalidOperationException)
+                {
+                    Log($"[PixelHitTestEngine] Could not disable cursor capture: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+                }
             }
             _ = TryDisableCaptureBorder(CaptureSession);
             CaptureSession.StartCapture();
@@ -348,7 +364,10 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
                 finally { Marshal.Release(session3Ptr); }
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or NotSupportedException)
+        {
+            Log($"[PixelHitTestEngine] Could not disable WGC capture border: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
         return false;
     }
 

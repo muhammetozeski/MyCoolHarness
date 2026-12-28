@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using MyCoolHarness.MainProject.DataModels;
+using MyCoolHarness.MainProject.Services.Tools;
 
 namespace MyCoolHarness.MainProject.Services.Transcript;
 
@@ -248,6 +249,8 @@ public sealed class TranscriptStore
         }
 
         SessionAttachmentService.Shared.ClearEphemeralSession(normalizedId);
+        ToolOutputGuard.Shared.ClearEphemeralSession(normalizedId);
+        FileCheckpointService.Shared.ClearEphemeralSession(normalizedId);
     }
 
     /// <summary>Migrates all persisted session files to <paramref name="targetMode"/> via <see cref="SessionCryptoService"/>.</summary>

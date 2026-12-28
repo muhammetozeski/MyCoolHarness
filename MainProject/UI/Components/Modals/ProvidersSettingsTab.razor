@@ -130,7 +130,6 @@
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        base.OnInitialized();
         _baseUrl = Settings.GeminiApiBaseUrl.Value ?? string.Empty;
         _temperatureText = Settings.Temperature.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _maxOutputTokensText = Settings.MaxOutputTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);

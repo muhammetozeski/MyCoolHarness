@@ -80,9 +80,11 @@
 
     IReadOnlyList<ModelDescriptor> _models = [];
     LlmProviderKind _loadedForProvider = LlmProviderKind.AiStudioWeb;
+    string _loadedGgufSignature = string.Empty;
     bool _hasLoadedOnce;
     bool _isLoadingModels;
     bool _bridgeSubscribed;
+    bool _storeSubscribed;
     bool _lastAiStudioAuthState;
     int _loadVersion;
 
@@ -97,13 +99,22 @@
         ? $"{model.DisplayName} · {(model.SupportsVision ? Strings.ProviderVisionSupported : Strings.ProviderVisionUnsupported)}"
         : Strings.ModelLabel;
 
+    static string ComputeGgufSignature() =>
+        $"{Settings.GgufModelsDirectory.Value}|{Settings.DirectGgufFilePaths.Value}|{Settings.LlamaMmprojPath.Value}";
+
     protected override void OnInitialized()
     {
         base.OnInitialized();
+        _loadedGgufSignature = ComputeGgufSignature();
         if (!_bridgeSubscribed)
         {
             AiStudioBrowserBridge.StatusChanged += HandleAiStudioStatusChanged;
             _bridgeSubscribed = true;
+        }
+        if (!_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged += HandleStoreStateChanged;
+            _storeSubscribed = true;
         }
     }
 
@@ -114,9 +125,26 @@
 
     protected override void OnParametersSet()
     {
-        if (_hasLoadedOnce && _loadedForProvider != SelectedProvider && !_isLoadingModels)
+        TriggerReloadIfNeeded();
+    }
+
+    void HandleStoreStateChanged() => _ = InvokeAsync(TriggerReloadIfNeeded);
+
+    void TriggerReloadIfNeeded()
+    {
+        if (!_hasLoadedOnce || _isLoadingModels)
         {
-            _ = InvokeAsync(() => LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false));
+            return;
+        }
+
+        string currentGguf = ComputeGgufSignature();
+        bool providerChanged = _loadedForProvider != SelectedProvider;
+        bool ggufChanged = SelectedProvider == LlmProviderKind.LlamaCpp &&
+            !string.Equals(_loadedGgufSignature, currentGguf, StringComparison.Ordinal);
+
+        if (providerChanged || ggufChanged)
+        {
+            _ = LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false);
         }
     }
 
@@ -158,6 +186,7 @@
         int currentVersion = Interlocked.Increment(ref _loadVersion);
         _isLoadingModels = true;
         _loadedForProvider = kind;
+        _loadedGgufSignature = ComputeGgufSignature();
         _hasLoadedOnce = true;
         await InvokeAsync(StateHasChanged);
 
@@ -226,6 +255,11 @@
         {
             AiStudioBrowserBridge.StatusChanged -= HandleAiStudioStatusChanged;
             _bridgeSubscribed = false;
+        }
+        if (_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged -= HandleStoreStateChanged;
+            _storeSubscribed = false;
         }
 
         base.Dispose();

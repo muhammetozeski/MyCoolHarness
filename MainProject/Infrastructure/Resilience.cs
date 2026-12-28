@@ -119,11 +119,12 @@ public static class Resilience
 
         if (retryCount > 0)
         {
+            TimeSpan effectiveDelay = retryDelay ?? TimeSpan.FromMilliseconds(200);
             builder.AddRetry(new RetryStrategyOptions
             {
                 MaxRetryAttempts = retryCount,
-                Delay = retryDelay ?? TimeSpan.FromMilliseconds(200),
-                MaxDelay = TimeSpan.FromSeconds(5),
+                Delay = effectiveDelay,
+                MaxDelay = ComputeMaxRetryDelay(effectiveDelay),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true,
                 ShouldHandle = arguments => ValueTask.FromResult(
@@ -142,6 +143,9 @@ public static class Resilience
             .AddTimeout(attemptTimeout ?? TimeSpan.FromSeconds(15))
             .Build();
     }
+
+    internal static TimeSpan ComputeMaxRetryDelay(TimeSpan effectiveDelay) =>
+        TimeSpan.FromSeconds(Math.Max(5, effectiveDelay.TotalSeconds * 4));
 
     static void ObserveLateCompletion(Task pending, string operationName, int attempt)
     {

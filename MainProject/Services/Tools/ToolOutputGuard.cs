@@ -41,6 +41,7 @@ public sealed class ToolOutputGuard
         string rawOutput,
         bool isEphemeral)
     {
+        using IDisposable? ephemeralScope = isEphemeral ? BeginEphemeralScope() : null;
         string text = rawOutput ?? string.Empty;
         if (text.Length <= MaxInlineChars)
         {

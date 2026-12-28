@@ -104,15 +104,50 @@
 @code {
     string _alphaText = string.Empty;
     string _defaultWorkingDir = string.Empty;
+    string _observedAlpha = string.Empty;
+    string _observedDefaultWorkingDir = string.Empty;
     string _statusMessage = string.Empty;
+    bool _storeSubscribed;
     bool _statusIsError;
 
     /// <inheritdoc />
     protected override void OnInitialized()
     {
         base.OnInitialized();
-        _alphaText = Settings.MinimumClickableAlpha.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _defaultWorkingDir = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
+        SyncFormFromSettings(forceAll: true);
+        if (!_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged += HandleExternalSettingsChanged;
+            _storeSubscribed = true;
+        }
+    }
+
+    void HandleExternalSettingsChanged()
+    {
+        if (SyncFormFromSettings(forceAll: false))
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    bool SyncFormFromSettings(bool forceAll)
+    {
+        bool changed = false;
+        string latestAlpha = Settings.MinimumClickableAlpha.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (forceAll || !string.Equals(latestAlpha, _observedAlpha, StringComparison.Ordinal))
+        {
+            _observedAlpha = latestAlpha;
+            _alphaText = latestAlpha;
+            changed = true;
+        }
+        string latestDir = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
+        if (forceAll || !string.Equals(latestDir, _observedDefaultWorkingDir, StringComparison.Ordinal))
+        {
+            _observedDefaultWorkingDir = latestDir;
+            _defaultWorkingDir = latestDir;
+            changed = true;
+        }
+        return changed;
     }
 
     void HandleLanguageChanged(string? code)
@@ -176,5 +211,16 @@
     {
         _statusMessage = message;
         _statusIsError = isError;
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        if (_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged -= HandleExternalSettingsChanged;
+            _storeSubscribed = false;
+        }
+        base.Dispose();
     }
 }

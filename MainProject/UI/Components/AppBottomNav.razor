@@ -21,7 +21,7 @@
 
 @code {
 
-    private string _activePath = NavigationConstants.Workspace.Link;
+    string _activePath = NavigationConstants.Workspace.Link;
 
     protected override void OnInitialized()
     {
@@ -29,13 +29,13 @@
         UpdateActivePath(NavManager.Uri);
     }
 
-    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         UpdateActivePath(e.Location);
         StateHasChanged();
     }
 
-    private void UpdateActivePath(string uri)
+    void UpdateActivePath(string uri)
     {
         // Normalize to an absolute path like "/home" so NavItem.Path (a full route from NavigationConstants) matches directly.
         var absolutePath = "/" + NavManager.ToBaseRelativePath(uri).ToLowerInvariant();

@@ -48,13 +48,15 @@
             if(Disposed||delay.IsCancellationRequested||version!=Context.InteractionVersion||!Context.TooltipsEnabled)return;
             OpeningPoint=PointerPoint;Context.ActivateTooltip(this,Hide);Open=true;Log($"Tooltip opened; id={TooltipId}; rich={Content is not null}",Run:IsLogEnabled);await InvokeAsync(StateHasChanged);
         }
-        catch(OperationCanceledException)when(delay.IsCancellationRequested){}
+        catch(OperationCanceledException)when(delay.IsCancellationRequested){return;}
+        catch(Exception ex){Log($"Tooltip delay failed; id={TooltipId}; error={ex.Message}",LogLevel.Warning,isRun:IsLogEnabled);}
     }
     async Task Leave()
     {
         CancelDelay();var delay=Delay=new();
         try{await Task.Delay(AppMeasures.Tooltip.CloseDelay,delay.Token);if(!Disposed)Hide();}
-        catch(OperationCanceledException)when(delay.IsCancellationRequested){}
+        catch(OperationCanceledException)when(delay.IsCancellationRequested){return;}
+        catch(Exception ex){Log($"Tooltip delay failed; id={TooltipId}; error={ex.Message}",LogLevel.Warning,isRun:IsLogEnabled);}
     }
     void Focused(){if(ShowOnFocus&&Context.KeyboardNavigation){PointerPoint=null;_=InvokeAsync(Enter);}}
     void Retain()=>CancelDelay();

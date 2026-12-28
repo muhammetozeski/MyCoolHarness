@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Xml.Linq;
+using MyCoolHarness.MainProject.Constants.ThemeConstants;
 using MyCoolHarness.MainProject.Localization;
 using static MyCoolHarness.MainProject.Infrastructure.ExceptionBoundary;
 
@@ -28,6 +29,7 @@ public static class ApplicationServices
 
             Directory.CreateDirectory(AppPaths.UserData);
             SettingsManager.LoadSettings(AppPaths.ConfigFilePath);
+            ThemeManager.ApplyByName(Settings.ThemeName.Value);
             ActivateLogging = Settings.EnableLogging.Value;
             LocManager.Init(Settings.Language.Value);
             SettingsManagerSettings.IsTurkish = LocManager.Current == "tr";

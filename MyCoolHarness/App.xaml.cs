@@ -16,6 +16,7 @@ public partial class App : Application
         ApplicationServices.Initialize();
 #if WINDOWS
         FramelessWindowHost.RegisterBridgeHandlers();
+        _ = DebugApiServer.TryStartFromCommandLine(Environment.GetCommandLineArgs());
 #endif
     }
 
@@ -30,6 +31,7 @@ public partial class App : Application
         window.HandlerChanged += static (sender, _) => TryAttachNativeWindow(sender as Window);
         window.Destroying += static (_, _) =>
         {
+            DebugApiServer.StopActive();
             AiStudioWebViewHost.CloseAllWindowsSynchronously();
             ProcessJobTracker.Dispose();
         };

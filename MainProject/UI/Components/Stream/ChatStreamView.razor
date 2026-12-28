@@ -170,9 +170,13 @@
                 _showJumpToBottom = shouldShowJump;
             }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
         {
-            // Ignore transient disconnect while tearing down the stream view.
+            Log($"ChatStreamView scroll state read skipped during teardown: {ex.GetType().Name}", LogLevel.Debug, isRun: IsLogEnabled);
+        }
+        catch (JSException ex)
+        {
+            Log($"ChatStreamView scroll state read failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
         }
     }
 

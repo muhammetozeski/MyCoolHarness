@@ -180,7 +180,7 @@ public static class LocManager
             }
 
             string? stamped = ReadVersion(path);
-            if (stamped == currentVersion)
+            if (stamped == currentVersion && !IsMissingStringKeys(path))
             {
                 return;
             }
@@ -193,6 +193,24 @@ public static class LocManager
         catch (Exception ex)
         {
             LocalizationLog.Error($"Could not refresh {Path.GetFileName(path)}", ex);
+        }
+    }
+
+    private static bool IsMissingStringKeys(string path)
+    {
+        try
+        {
+            HashSet<string> present = XDocument.Load(path).Root?.Elements("s")
+                .Select(static element => element.Attribute("name")?.Value)
+                .OfType<string>()
+                .Where(static name => name.Length > 0)
+                .ToHashSet(StringComparer.Ordinal) ?? [];
+            return StringFields().Any(field => !present.Contains(field.Name));
+        }
+        catch (Exception ex)
+        {
+            LocalizationLog.App($"Could not verify string keys in {Path.GetFileName(path)}: {ex.GetType().Name}");
+            return true;
         }
     }
 

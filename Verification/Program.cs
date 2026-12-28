@@ -44,11 +44,24 @@ static class Program
             metrics = new RepoMetrics(csCount, razorCount, cssRazorCount, jsCount, largestCs, largestRazor, largestCssRazor, elementJsLines);
         }
 
-        RuntimeTestSummary? runtimeSummary = runRuntime ? await RuntimeVerificationTests.RunAllAsync() : null;
+        RuntimeTestSummary? runtimeSummary = runRuntime ? await RunAllRuntimeSuitesAsync() : null;
         Console.WriteLine(AuditReportFormatter.Format(violations, metrics, runtimeSummary));
 
         bool hasRuntimeFailures = runtimeSummary is { Failed: > 0 };
         return violations.Count > 0 || hasRuntimeFailures ? 1 : 0;
+    }
+
+    static async Task<RuntimeTestSummary> RunAllRuntimeSuitesAsync()
+    {
+        RuntimeTestSummary core = await RuntimeVerificationTests.RunAllAsync();
+        RuntimeTestSummary features = await FeatureAndRegressionTests.RunAllAsync();
+        RuntimeTestSummary providers = await ProviderAndCryptoTests.RunAllAsync();
+
+        List<string> lines = [.. core.Lines, .. features.Lines, .. providers.Lines];
+        return new RuntimeTestSummary(
+            core.Passed + features.Passed + providers.Passed,
+            core.Failed + features.Failed + providers.Failed,
+            lines);
     }
 
     static string ResolveRepositoryRoot()

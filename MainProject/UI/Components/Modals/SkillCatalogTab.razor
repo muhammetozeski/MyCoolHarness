@@ -5,8 +5,9 @@
 
 @{
     SkillCatalogSnapshot snapshot = HarnessWorkspaceStore.Shared.SkillsSnapshot;
-    HashSet<string> removableDirs = ModalPipeHelpers.ParseSet(Settings.SkillDirectories.Value);
-    HashSet<string> directFiles = ModalPipeHelpers.ParseSet(Settings.DirectSkillFilePaths.Value);
+    string workingDirectory = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+    HashSet<string> removableDirs = new(RuleCatalogService.SplitPaths(Settings.SkillDirectories.Value, workingDirectory), StringComparer.OrdinalIgnoreCase);
+    HashSet<string> directFiles = new(RuleCatalogService.SplitPaths(Settings.DirectSkillFilePaths.Value, workingDirectory), StringComparer.OrdinalIgnoreCase);
     List<SkillEntry> filteredSkills = FilterSkills(snapshot.AllSkills);
 }
 
@@ -99,7 +100,7 @@
                                 <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" Disabled="@(!exists || dirCount == 0)" OnClick="@(() => HandleExcludeDirectory(dir, false))">@Strings.SkillsEnableAll</CoreButton>
                                 @if (canRemove)
                                 {
-                                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveSkillDirectory(dir))">@Strings.ButtonRemove</CoreButton>
+                                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveSkillDirectory(dir, workingDirectory))">@Strings.ButtonRemove</CoreButton>
                                 }
                             </div>
                         </div>
@@ -143,10 +144,10 @@
                                         <span class="hm-mono">@skill.FullPath</span>
                                     </div>
                                     <div class="hm-row skill-entry-actions">
-                                        <CoreSwitch Checked="@(!skill.IsExcluded)" CheckedChanged="@((bool enabled) => SkillCatalogService.Shared.SetSkillExcluded(skill.FullPath, !enabled))" Label="@(skill.IsExcluded ? Strings.SkillsExcludedBadge : Strings.LabelEnabled)" />
+                                        <CoreSwitch Checked="@(!skill.IsExcluded)" CheckedChanged="@((bool enabled) => SkillCatalogService.Shared.SetSkillExcluded(skill.FullPath, !enabled, workingDirectory))" Label="@(skill.IsExcluded ? Strings.SkillsExcludedBadge : Strings.LabelEnabled)" />
                                         @if (isDirect)
                                         {
-                                            <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveDirectSkillFile(skill.FullPath))">@Strings.ButtonRemove</CoreButton>
+                                            <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveDirectSkillFile(skill.FullPath, workingDirectory))">@Strings.ButtonRemove</CoreButton>
                                         }
                                     </div>
                                 </div>
@@ -187,7 +188,7 @@
         string? folder = await DesktopWindowBridge.PickFolderAsync(Strings.SkillsAddDirectory, HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
         if (!string.IsNullOrWhiteSpace(folder))
         {
-            SkillCatalogService.Shared.AddSkillDirectory(folder);
+            SkillCatalogService.Shared.AddSkillDirectory(folder, HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
             SetStatus(string.Format(Strings.SkillsAddedDirectory, folder), isError: false);
         }
     }
@@ -197,13 +198,13 @@
         IReadOnlyList<string> files = await DesktopWindowBridge.PickFilesAsync(Strings.SkillsAddFile, allowMultiple: true, ".md", ".txt");
         if (files.Count > 0)
         {
-            SkillCatalogService.Shared.AddDirectSkillFiles(files);
+            SkillCatalogService.Shared.AddDirectSkillFiles(files, HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
             SetStatus(string.Format(Strings.SkillsAddedFiles, files.Count), isError: false);
         }
     }
 
     static void HandleExcludeDirectory(string dir, bool excluded) =>
-        SkillCatalogService.Shared.SetDirectorySkillsExcluded(dir, excluded);
+        SkillCatalogService.Shared.SetDirectorySkillsExcluded(dir, excluded, HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
 
     void HandleCreateQuickSkill()
     {

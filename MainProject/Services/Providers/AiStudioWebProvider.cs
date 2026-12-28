@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using MyCoolHarness.MainProject.DataModels;
 using MyCoolHarness.MainProject.Services.Platform;
+using MyCoolHarness.MainProject.Services.State;
 using MyCoolHarness.MainProject.Services.Transcript;
 using Polly.Timeout;
 
@@ -163,7 +164,8 @@ public sealed class AiStudioWebProvider : ILlmProvider
         try
         {
             string url = string.IsNullOrWhiteSpace(request.Session.AiStudioPromptUrl) ? NewChatUrl : request.Session.AiStudioPromptUrl;
-            AiStudioBridgeStatus bridge = await AiStudioBrowserBridge.EnsureSessionWindowAsync(sessionId, url, request.Session.IsEphemeral, ct).WaitAsync(ct).ConfigureAwait(false);
+            bool inPrivate = request.Session.IsEphemeral || Settings.AiStudioInPrivate.Value;
+            AiStudioBridgeStatus bridge = await AiStudioBrowserBridge.EnsureSessionWindowAsync(sessionId, url, inPrivate, ct).WaitAsync(ct).ConfigureAwait(false);
             if (!bridge.IsInitialized || !bridge.IsAuthenticated)
             {
                 yield return new ProviderStreamEvent(ProviderStreamEventKind.Error,
@@ -217,7 +219,13 @@ public sealed class AiStudioWebProvider : ILlmProvider
         ChatMessage? lastMessage = messages.LastOrDefault();
         if (lastMessage?.Role == ChatRole.Tool && state.HasPendingToolCards)
         {
-            string responsesJson = BuildToolResponsesJson(messages);
+            (string responsesJson, List<AttachmentItem> omittedImages) = BuildToolResponsesJson(messages);
+            if (omittedImages.Count > 0)
+            {
+                string warning = $"AI Studio Web function responses do not support embedded images; {omittedImages.Count} image(s) noted as omitted ({string.Join(", ", omittedImages.Select(static a => a.FileName))}).";
+                HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
+                Log($"[AiStudioWeb] {warning}", LogLevel.Warning, isRun: IsLogEnabled);
+            }
             SubmitScriptResult? submit = await EvaluateJsonAsync<SubmitScriptResult>(sessionId, AiStudioStreamScripts.BuildSubmitFunctionResponsesScript(responsesJson), ct).ConfigureAwait(false);
             if (submit?.Ok != true)
                 return (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Failed submitting function response: {submit?.Error ?? "unknown_error"}"), 0, null);
@@ -309,7 +317,9 @@ public sealed class AiStudioWebProvider : ILlmProvider
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path))
                 return (false, $"Attachment file not found or not fully qualified on disk: '{path}'.");
 
-        int beforeCount = (await EvaluateJsonAsync<ChipCountResult>(sessionId, AiStudioDomScripts.CountPromptAttachmentsJs, ct).ConfigureAwait(false))?.Count ?? 0;
+        ChipCountResult? beforeResult = await EvaluateJsonAsync<ChipCountResult>(sessionId, AiStudioDomScripts.CountPromptAttachmentsJs, ct).ConfigureAwait(false);
+        if (beforeResult is null) return (false, "Failed to read AI Studio composer attachment count before upload.");
+        int beforeCount = beforeResult.Count;
         AiStudioFileUploadResult cdpResult = await AiStudioBrowserBridge.UploadDiskFilesAsync(sessionId, paths, ct).WaitAsync(ct).ConfigureAwait(false);
         if (cdpResult.Succeeded)
         {
@@ -335,7 +345,9 @@ public sealed class AiStudioWebProvider : ILlmProvider
         string lastError = "attachment_chip_missing";
         foreach (bool usePasteDrop in new[] { false, true })
         {
-            int beforeCount = (await EvaluateJsonAsync<ChipCountResult>(sessionId, AiStudioDomScripts.CountPromptAttachmentsJs, ct).ConfigureAwait(false))?.Count ?? 0;
+            ChipCountResult? beforeResult = await EvaluateJsonAsync<ChipCountResult>(sessionId, AiStudioDomScripts.CountPromptAttachmentsJs, ct).ConfigureAwait(false);
+            if (beforeResult is null) return (false, "Failed to read AI Studio composer attachment count before upload.");
+            int beforeCount = beforeResult.Count;
             UploadScriptResult? upload = await EvaluateJsonAsync<UploadScriptResult>(sessionId, AiStudioDomScripts.BuildInMemoryUploadScript(payloadJson, usePasteDrop), ct).ConfigureAwait(false);
             if (upload is not null && VerifyAttachmentUploadResult(upload.BeforeCount, upload.AfterCount, items.Count, upload.SpinnerCleared)) return (true, null);
 
@@ -461,13 +473,24 @@ public sealed class AiStudioWebProvider : ILlmProvider
         : expectedMaxTokens is not null && string.IsNullOrWhiteSpace(result.MaxOutputTokens) ? $"Failed to apply max output tokens ({expectedMaxTokens}) in AI Studio."
         : string.IsNullOrWhiteSpace(result.Temperature) ? "Failed to apply temperature in AI Studio." : null;
 
-    static string BuildToolResponsesJson(IReadOnlyList<ChatMessage> messages)
+    static (string Json, List<AttachmentItem> OmittedImages) BuildToolResponsesJson(IReadOnlyList<ChatMessage> messages)
     {
         List<object> responses = [];
+        List<AttachmentItem> omittedImages = [];
         for (int i = messages.Count - 1; i >= 0 && messages[i].Role == ChatRole.Tool; i--)
-            responses.Add(new { result = messages[i].Content ?? string.Empty });
+        {
+            string resultText = messages[i].Content ?? string.Empty;
+            List<AttachmentItem> visuals = [.. messages[i].Attachments.Where(static a => a.IsVisualImage)];
+            if (visuals.Count > 0)
+            {
+                omittedImages.AddRange(visuals);
+                resultText = $"{resultText}\n[Note: {visuals.Count} visual image attachment(s) omitted because AI Studio Web function responses accept text only: {string.Join(", ", visuals.Select(static a => a.FileName))}]";
+            }
+            responses.Add(new { result = resultText });
+        }
         responses.Reverse();
-        return JsonSerializer.Serialize(responses);
+        omittedImages.Reverse();
+        return (JsonSerializer.Serialize(responses), omittedImages);
     }
 
     static async Task<T?> EvaluateJsonAsync<T>(string sessionId, string script, CancellationToken ct)

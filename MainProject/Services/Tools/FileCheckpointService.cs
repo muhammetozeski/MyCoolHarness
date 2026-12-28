@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using MyCoolHarness.MainProject.DataModels;
 
 namespace MyCoolHarness.MainProject.Services.Tools;
@@ -31,6 +32,7 @@ public sealed class FileCheckpointService
         bool isEphemeral,
         CancellationToken cancellationToken = default)
     {
+        using IDisposable? ephemeralScope = isEphemeral ? BeginEphemeralScope() : null;
         string fullPath = Path.GetFullPath(targetPath);
         string safeSession = ToolOutputGuard.SanitizeSegment(sessionId);
         string checkpointId = Guid.NewGuid().ToString("N");
@@ -96,6 +98,9 @@ public sealed class FileCheckpointService
             return new ToolExecutionResult(false, string.Empty, "Checkpoint already reverted", AffectedPath: record.TargetPath, CheckpointId: checkpointId, ErrorMessage: "Checkpoint has already been reverted.");
         }
 
+        bool isEphemeral = record.StorageRef.StartsWith(AppConstants.EphemeralCheckpointPrefix, StringComparison.Ordinal);
+        using IDisposable? ephemeralScope = isEphemeral ? BeginEphemeralScope() : null;
+
         try
         {
             if (record.ExistedBefore)
@@ -142,9 +147,11 @@ public sealed class FileCheckpointService
         string prefix = $"{AppConstants.EphemeralCheckpointPrefix}{ToolOutputGuard.SanitizeSegment(sessionId)}/";
         foreach (string key in _ephemeralSnapshots.Keys)
         {
-            if (key.StartsWith(prefix, StringComparison.Ordinal))
+            if (key.StartsWith(prefix, StringComparison.Ordinal) &&
+                _ephemeralSnapshots.TryRemove(key, out byte[]? removedBytes) &&
+                removedBytes is not null)
             {
-                _ephemeralSnapshots.TryRemove(key, out _);
+                CryptographicOperations.ZeroMemory(removedBytes);
             }
         }
 

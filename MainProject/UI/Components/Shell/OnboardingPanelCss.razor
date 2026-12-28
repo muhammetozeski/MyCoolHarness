@@ -38,10 +38,20 @@
 
     .onboarding-title {
         margin: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        box-shadow: none;
         font-size: @(AppMeasures.Font.Title)px;
         font-weight: @AppMeasures.Weight.Bold;
         color: @textPrimary;
         line-height: @AppMeasures.LineHeight.Tight;
+    }
+
+    .onboarding-title:focus,
+    .onboarding-title:focus-visible {
+        outline: none;
     }
 
     .onboarding-subtitle {

@@ -1,5 +1,6 @@
 @{
     string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
     string primary = AppColors.Primary.ToRgbaHex(true);
     string primaryTint = AppColors.Primary.ToRgbaHex(true);
 }
@@ -44,7 +45,7 @@
     /* Nav tab icon: grayscale + dimmed while its tab is inactive, full colour when active. Namespaced (".nav-icon", not ".icon") so it never leaks onto other icons app-wide. */
     .nav-icon {
         font-size: @(AppMeasures.Font.Title)px;
-        opacity: @(AppMeasures.Opacity.Dim);
+        color: @textMuted;
         filter: grayscale(100%);
         transition: all @(AppMeasures.Duration.Normal)s ease;
     }

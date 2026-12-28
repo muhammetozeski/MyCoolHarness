@@ -316,11 +316,15 @@ static class AiStudioDomScripts
           const fileInput = {{(usePasteDropFallback ? "null" : "document.querySelector('ms-prompt-box input[type=\"file\"], input[type=\"file\"]')")}};
           if (fileInput) { fileInput.files = transfer.files; fileInput.dispatchEvent(new Event('change', { bubbles: true })); }
           else {
-            method = 'paste_drop';
+            method = 'paste';
             const target = document.querySelector('ms-prompt-box textarea[formcontrolname="promptText"]') || document.querySelector('textarea');
             if (!target) return { ok: false, method, beforeCount, afterCount: beforeCount, spinnerCleared: false, error: 'composer_textarea_not_found' };
             target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
-            target.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+            await sleep(250);
+            if (countComposerAttachments() <= beforeCount) {
+              method = 'drop';
+              target.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+            }
           }
           const started = performance.now();
           const targetCount = beforeCount + items.length;

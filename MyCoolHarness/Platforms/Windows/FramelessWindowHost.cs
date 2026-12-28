@@ -96,8 +96,11 @@ public static class FramelessWindowHost
     internal static DispatcherQueue? MainDispatcherQueue { get; private set; }
 
     static Microsoft.UI.Xaml.Window? NativeWindow;
+    /// <summary>Gets the registered main Blazor <see cref="WebView2"/> control for focus recovery, CDP debug commands, and capture.</summary>
+    internal static WebView2? MainWebView { get; private set; }
+    /// <summary>Indicates whether the main Blazor <c>CoreWebView2</c> is initialized and available for CDP commands.</summary>
+    internal static volatile bool MainWebViewReady;
     static OverlappedPresenter? Presenter;
-    static WebView2? MainWebView;
     static SUBCLASSPROC? SubclassKeepAlive;
     static PixelHitTestEngine? HitTestEngine;
     static CancellationTokenSource? ScanCts;
@@ -105,13 +108,11 @@ public static class FramelessWindowHost
     static bool Attached;
     static bool Closing;
 
-    static readonly bool IsNonInteractiveProcess = Environment.GetCommandLineArgs().Any(static arg =>
-        arg.Equals("--probe", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--verify", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--smoke", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--screenshot", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--headless", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--noninteractive", StringComparison.OrdinalIgnoreCase));
+    static readonly bool IsNoActivateMode = DebugApiServer.HasNoActivateFlag(Environment.GetCommandLineArgs());
+    static readonly bool IsNonInteractiveProcess = IsNoActivateMode || Environment.GetCommandLineArgs().Any(static arg =>
+        arg.Equals("--probe", StringComparison.OrdinalIgnoreCase) || arg.Equals("--verify", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--smoke", StringComparison.OrdinalIgnoreCase) || arg.Equals("--screenshot", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--headless", StringComparison.OrdinalIgnoreCase) || arg.Equals("--noninteractive", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Prepares zero-alpha WebView2 background defaults on the MAUI BlazorWebView handler before CoreWebView2 initializes.</summary>
     public static void RegisterBlazorWebViewTransparency()
@@ -158,6 +159,7 @@ public static class FramelessWindowHost
     {
         ArgumentNullException.ThrowIfNull(webView);
         MainWebView = webView;
+        MainWebViewReady = webView.CoreWebView2 is not null;
     }
 
     /// <summary>Transforms the MAUI WinUI 3 window into a borderless transparent full-workarea stage and starts pixel hit-testing.</summary>
@@ -186,14 +188,11 @@ public static class FramelessWindowHost
             ?? new RectInt32(0, 0, 1920, 1032);
 
         ApplyFramelessStyles(nativeWindow, appWindow, workArea);
+        if (IsNoActivateMode) nativeWindow.Activated += static (_, _) => DebugApiServer.PushWindowToBottom(MainWindowHandle);
         nativeWindow.DispatcherQueue.TryEnqueue(() => CollapseMauiTitleBarIfPresent(nativeWindow));
         nativeWindow.Closed += static (_, _) => Shutdown();
 
-        HitTestEngine = new PixelHitTestEngine(
-            MainWindowHandle,
-            workArea.X,
-            workArea.Y,
-            Settings.MinimumClickableAlpha.Value);
+        HitTestEngine = new PixelHitTestEngine(MainWindowHandle, workArea.X, workArea.Y, Settings.MinimumClickableAlpha.Value);
         StartHitTestLoop();
 
         watch.Stop();
@@ -362,11 +361,12 @@ public static class FramelessWindowHost
         string iconPath = Path.Combine(AppContext.BaseDirectory, "icon.ico");
         if (File.Exists(iconPath))
         {
-            try { appWindow.SetIcon(iconPath); } catch { }
+            try { appWindow.SetIcon(iconPath); }
+            catch (Exception ex) when (ex is COMException or ArgumentException or IOException) { Log($"[FramelessWindowHost] Failed setting window icon '{iconPath}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); }
         }
 
         appWindow.MoveAndResize(workArea);
-        PInvoke.SetWindowPos(MainWindowHandle, HWND.Null, workArea.X, workArea.Y, workArea.Width, workArea.Height, FrameRefreshFlags);
+        DebugApiServer.ApplyWindowPosition(MainWindowHandle, workArea, FrameRefreshFlags);
     }
 
     static void StartHitTestLoop()
@@ -383,8 +383,9 @@ public static class FramelessWindowHost
                     HitTestEngine?.Tick();
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                Log("[FramelessWindowHost] Hit-test loop stopped on cancellation.", LogLevel.Info, isRun: IsLogEnabled);
             }
             catch (Exception ex)
             {
@@ -520,12 +521,24 @@ public static class FramelessWindowHost
         }
 
         Closing = true;
+        MainWebViewReady = false;
+        DebugApiServer.StopActive();
         ScanCts?.Cancel();
         HitTestEngine?.Dispose();
         HitTestEngine = null;
         if (!MainWindowHandle.IsNull && SubclassKeepAlive is not null)
         {
-            try { PInvoke.RemoveWindowSubclass(MainWindowHandle, SubclassKeepAlive, SubclassId); } catch { }
+            try
+            {
+                if (!PInvoke.RemoveWindowSubclass(MainWindowHandle, SubclassKeepAlive, SubclassId))
+                {
+                    Log("[FramelessWindowHost] RemoveWindowSubclass returned false during shutdown.", LogLevel.Warning, isRun: IsLogEnabled);
+                }
+            }
+            catch (ExternalException ex)
+            {
+                Log($"[FramelessWindowHost] Failed removing window subclass: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            }
         }
 
         AiStudioWebViewHost.CloseAllWindowsSynchronously();

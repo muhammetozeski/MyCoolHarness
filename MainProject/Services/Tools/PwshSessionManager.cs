@@ -46,6 +46,7 @@ public sealed class PwshSessionManager
         int timeoutSeconds = DefaultTimeoutSeconds,
         CancellationToken cancellationToken = default)
     {
+        using IDisposable? ephemeralScope = isEphemeral ? BeginEphemeralScope() : null;
         if (string.IsNullOrWhiteSpace(command))
         {
             return new ToolExecutionResult(false, string.Empty, "Empty command", ErrorMessage: "Command must not be empty.");

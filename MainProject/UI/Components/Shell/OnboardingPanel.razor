@@ -18,6 +18,36 @@
                       CustomClass="onboarding-card">
                 <div class="onboarding-card-body">
                     <div class="onboarding-card-header">
+                        <span class="onboarding-card-icon">📁</span>
+                        <span class="onboarding-card-title">@Strings.OnboardingStepWorkspace</span>
+                    </div>
+                    <p class="onboarding-card-desc onboarding-path-preview" title="@WorkingDirectory">
+                        @(string.IsNullOrWhiteSpace(WorkingDirectory) ? Strings.HeaderNoWorkspace : WorkingDirectory)
+                    </p>
+                    <div class="onboarding-chip-list">
+                        @foreach (string prompt in QuickPrompts)
+                        {
+                            string captured = prompt;
+                            <CoreButton Appearance="ControlAppearance.Compact"
+                                        CustomClass="onboarding-prompt-chip"
+                                        OnClick="() => HandleQuickPromptAsync(captured)">
+                                @prompt
+                            </CoreButton>
+                        }
+                    </div>
+                    <div class="onboarding-card-actions">
+                        <SecondaryButton CustomClass="onboarding-btn" OnClick="PickWorkspaceFolderAsync">
+                            @Strings.HeaderChangeWorkspace
+                        </SecondaryButton>
+                    </div>
+                </div>
+            </CoreCard>
+
+            <CoreCard Background="@AppColors.SurfaceNormal"
+                      Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)}")"
+                      CustomClass="onboarding-card">
+                <div class="onboarding-card-body">
+                    <div class="onboarding-card-header">
                         <span class="onboarding-card-icon">🌐</span>
                         <span class="onboarding-card-title">@Strings.OnboardingStepProvider</span>
                     </div>
@@ -45,7 +75,7 @@
                 <div class="onboarding-card-body">
                     <div class="onboarding-card-header">
                         <span class="onboarding-card-icon">📜</span>
-                        <span class="onboarding-card-title">@Strings.TabMultiAgentsMd</span>
+                        <span class="onboarding-card-title">@Strings.OnboardingStepRules</span>
                     </div>
                     <p class="onboarding-card-desc">@RulesSummaryText</p>
                     <CoreChip Text="@RulesBadgeText"
@@ -64,46 +94,16 @@
                     </div>
                 </div>
             </CoreCard>
-
-            <CoreCard Background="@AppColors.SurfaceNormal"
-                      Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)}")"
-                      CustomClass="onboarding-card">
-                <div class="onboarding-card-body">
-                    <div class="onboarding-card-header">
-                        <span class="onboarding-card-icon">📁</span>
-                        <span class="onboarding-card-title">@Strings.OnboardingStepWorkspace</span>
-                    </div>
-                    <p class="onboarding-card-desc onboarding-path-preview" title="@WorkingDirectory">
-                        @(string.IsNullOrWhiteSpace(WorkingDirectory) ? Strings.HeaderNoWorkspace : WorkingDirectory)
-                    </p>
-                    <div class="onboarding-chip-list">
-                        @foreach (string prompt in QuickPrompts)
-                        {
-                            string captured = prompt;
-                            <CoreButton Appearance="ControlAppearance.Compact"
-                                        CustomClass="onboarding-prompt-chip"
-                                        OnClick="() => HandleQuickPromptAsync(captured)">
-                                @prompt
-                            </CoreButton>
-                        }
-                    </div>
-                    <div class="onboarding-card-actions">
-                        <SecondaryButton CustomClass="onboarding-btn" OnClick="PickWorkspaceFolderAsync">
-                            @Strings.HeaderChangeWorkspace
-                        </SecondaryButton>
-                    </div>
-                </div>
-            </CoreCard>
         </div>
     </div>
 </section>
 
 @code {
-    static readonly string[] QuickPrompts =
+    static string[] QuickPrompts =>
     [
-        "Analyze project structure and summarize key modules",
-        "Check git status and review uncommitted changes",
-        "Run build and fix any compiler warnings or errors"
+        Strings.OnboardingQuickPrompt1,
+        Strings.OnboardingQuickPrompt2,
+        Strings.OnboardingQuickPrompt3
     ];
 
     /// <summary>Raised when the user clicks a quick-start prompt chip.</summary>

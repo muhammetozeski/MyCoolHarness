@@ -26,7 +26,7 @@ static partial class RazorAndJsAuditor
     [GeneratedRegex(@"(?<!&)#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-zA-Z_-])")]
     private static partial Regex HexColorRegex();
 
-    [GeneratedRegex(@"opacity\s*:\s*0\.")]
+    [GeneratedRegex(@"opacity\s*:\s*(?:0\.|@[^\s;]*Opacity)")]
     private static partial Regex LowOpacityRegex();
 
     /// <summary>Runs all Razor, stylesheet, and JavaScript architecture checks.</summary>
@@ -160,7 +160,7 @@ static partial class RazorAndJsAuditor
             if (LowOpacityRegex().IsMatch(line) && !line.Contains("non-clickable", StringComparison.OrdinalIgnoreCase))
             {
                 violations.Add(new AuditViolation("NO-LOW-OPACITY-CLICKABLE", relativePath, lineNumber,
-                    "Avoid opacity: 0.x outside @keyframes unless marked /* non-clickable */."));
+                    "Avoid opacity < 1 (literal 0.x or @...Opacity) outside @keyframes unless marked /* non-clickable */."));
             }
         }
     }

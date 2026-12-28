@@ -1,5 +1,6 @@
 @using MyCoolHarness.MainProject.Services.Agent
 @using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Providers
 @inherits HarnessComponentBase
 <SystemPromptPreviewTabCss />
 
@@ -117,12 +118,16 @@
     {
         HarnessWorkspaceStore store = HarnessWorkspaceStore.Shared;
         string environmentSummary = $"OS: {Environment.OSVersion}\nProvider: {store.ActiveProviderKind}\nModel: {store.ActiveModelId}";
+        string additionalRule = store.ActiveProviderKind == LlmProviderKind.AiStudioWeb
+            ? AiStudioWebProvider.SingleToolCallRule
+            : string.Empty;
         SystemPromptInput input = new(
             store.ActiveWorkingDirectory,
             store.RulesSnapshot,
             store.SkillsSnapshot.ActiveSkills,
             [],
             _customPrompt,
+            AdditionalProviderRule: additionalRule,
             EnvironmentSummary: environmentSummary);
         return SystemPromptBuilder.Compile(input);
     }
