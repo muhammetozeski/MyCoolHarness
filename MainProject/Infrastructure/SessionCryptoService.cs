@@ -377,11 +377,13 @@ public sealed class SessionCryptoService
         {
             try
             {
-                using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 int read = stream.Read(buffer, 0, buffer.Length);
                 if (read == prefixBytes.Length && buffer.AsSpan(0, read).SequenceEqual(prefixBytes))
                 {
-                    return File.ReadAllText(filePath, Encoding.UTF8).Trim();
+                    stream.Position = 0;
+                    using StreamReader reader = new(stream, Encoding.UTF8);
+                    return reader.ReadToEnd().Trim();
                 }
             }
             catch (IOException ex)

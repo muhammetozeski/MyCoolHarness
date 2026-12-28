@@ -15,6 +15,7 @@ internal static class AiStudioCdpUploader
     const int InputPollRetryDelayMs = 200;
     const int InputPollAttemptTimeoutSeconds = 5;
     const int InputPollTotalTimeoutSeconds = 10;
+    static readonly JsonDocumentOptions CdpJsonOptions = new() { MaxDepth = 512 };
 
     const string ClickInsertAssetsJs = """
         (() => {
@@ -202,7 +203,7 @@ internal static class AiStudioCdpUploader
             ct).WaitAsync(ct);
         ThrowIfCdpError(docResponse, "DOM.getDocument");
 
-        using JsonDocument doc = JsonDocument.Parse(docResponse);
+        using JsonDocument doc = JsonDocument.Parse(docResponse, CdpJsonOptions);
         if (!doc.RootElement.TryGetProperty("root", out JsonElement root) ||
             !root.TryGetProperty("nodeId", out JsonElement rootNodeIdElement) ||
             rootNodeIdElement.ValueKind != JsonValueKind.Number ||
@@ -335,7 +336,7 @@ internal static class AiStudioCdpUploader
 
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(responseJson);
+            using JsonDocument doc = JsonDocument.Parse(responseJson, CdpJsonOptions);
             if (doc.RootElement.ValueKind != JsonValueKind.Object ||
                 !doc.RootElement.TryGetProperty("error", out JsonElement errorElement) ||
                 errorElement.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)

@@ -107,6 +107,7 @@ public static class FramelessWindowHost
     static bool BridgeHandlersRegistered;
     static bool Attached;
     static bool Closing;
+    static bool TopChromeGuardsAttached;
 
     static readonly bool IsNoActivateMode = DebugApiServer.HasNoActivateFlag(Environment.GetCommandLineArgs());
     static readonly bool IsNonInteractiveProcess = IsNoActivateMode || Environment.GetCommandLineArgs().Any(static arg =>
@@ -387,34 +388,47 @@ public static class FramelessWindowHost
 
     static void StripTopChromeFromAncestors(DependencyObject leaf)
     {
+        bool attachGuards = !TopChromeGuardsAttached;
+        TopChromeGuardsAttached = true;
         DependencyObject? current = leaf;
         while (current is not null)
         {
             DependencyObject? parent = VisualTreeHelper.GetParent(current);
             if (current is FrameworkElement elem)
             {
-                if (elem.Margin.Top > 0) elem.Margin = new Microsoft.UI.Xaml.Thickness(elem.Margin.Left, 0, elem.Margin.Right, elem.Margin.Bottom);
-                if (elem is Control ctrl && ctrl.Padding.Top > 0) ctrl.Padding = new Microsoft.UI.Xaml.Thickness(ctrl.Padding.Left, 0, ctrl.Padding.Right, ctrl.Padding.Bottom);
-                if (elem is Microsoft.UI.Xaml.Controls.Border border && border.Padding.Top > 0) border.Padding = new Microsoft.UI.Xaml.Thickness(border.Padding.Left, 0, border.Padding.Right, border.Padding.Bottom);
+                ZeroTopOffsets(elem);
+                if (attachGuards) AttachTopOffsetGuard(elem);
+                if (elem.Name.Equals("ContentGrid", StringComparison.Ordinal) && parent is Microsoft.UI.Xaml.Controls.Border pb)
+                {
+                    Log($"[FramelessWindowHost] ContentGrid M={elem.Margin} H={elem.ActualHeight:F0}; ParentBorder P={pb.Padding} BT={pb.BorderThickness} H={pb.ActualHeight:F0}", isRun: IsLogEnabled);
+                }
             }
             if (parent is Microsoft.UI.Xaml.Controls.Grid grid && current is FrameworkElement childElem)
             {
                 int row = Microsoft.UI.Xaml.Controls.Grid.GetRow(childElem);
-                for (int r = 0; r < row && r < grid.RowDefinitions.Count; r++)
-                {
-                    grid.RowDefinitions[r].Height = new Microsoft.UI.Xaml.GridLength(0);
-                    grid.RowDefinitions[r].MinHeight = 0;
-                    grid.RowDefinitions[r].MaxHeight = 0;
-                }
+                for (int r = 0; r < row && r < grid.RowDefinitions.Count; r++) { grid.RowDefinitions[r].Height = new Microsoft.UI.Xaml.GridLength(0); grid.RowDefinitions[r].MinHeight = 0; grid.RowDefinitions[r].MaxHeight = 0; }
             }
-            if (parent is NavigationView navView)
-            {
-                navView.IsTitleBarAutoPaddingEnabled = false;
-                navView.AlwaysShowHeader = false;
-                navView.Header = null;
-            }
+            if (parent is NavigationView navView) { navView.IsTitleBarAutoPaddingEnabled = false; navView.AlwaysShowHeader = false; navView.Header = null; }
             current = parent;
         }
+    }
+
+    static void ZeroTopOffsets(FrameworkElement elem)
+    {
+        if (elem.Margin.Top > 0) elem.Margin = new Microsoft.UI.Xaml.Thickness(elem.Margin.Left, 0, elem.Margin.Right, elem.Margin.Bottom);
+        if (elem is Control ctrl && ctrl.Padding.Top > 0) ctrl.Padding = new Microsoft.UI.Xaml.Thickness(ctrl.Padding.Left, 0, ctrl.Padding.Right, ctrl.Padding.Bottom);
+        if (elem is Microsoft.UI.Xaml.Controls.Border border)
+        {
+            if (border.Padding.Top > 0) border.Padding = new Microsoft.UI.Xaml.Thickness(border.Padding.Left, 0, border.Padding.Right, border.Padding.Bottom);
+            if (border.BorderThickness.Top > 0) border.BorderThickness = new Microsoft.UI.Xaml.Thickness(border.BorderThickness.Left, 0, border.BorderThickness.Right, border.BorderThickness.Bottom);
+        }
+    }
+
+    static void AttachTopOffsetGuard(FrameworkElement elem)
+    {
+        _ = elem.RegisterPropertyChangedCallback(FrameworkElement.MarginProperty, static (d, _) => { if (d is FrameworkElement f) ZeroTopOffsets(f); });
+        if (elem is Control) _ = elem.RegisterPropertyChangedCallback(Control.PaddingProperty, static (d, _) => { if (d is FrameworkElement f) ZeroTopOffsets(f); });
+        if (elem is Microsoft.UI.Xaml.Controls.Border) _ = elem.RegisterPropertyChangedCallback(Microsoft.UI.Xaml.Controls.Border.PaddingProperty, static (d, _) => { if (d is FrameworkElement f) ZeroTopOffsets(f); });
     }
 
     static bool CollapseTitleBarRecursive(DependencyObject node, int depth)
