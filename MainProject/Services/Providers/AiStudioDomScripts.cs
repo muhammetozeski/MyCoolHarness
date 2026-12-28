@@ -211,15 +211,19 @@ static class AiStudioDomScripts
     const string ApplyGenerationControlsFunctionJs = """
         async function applyGenerationControls(settings) {
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-          const result = { thinkingLevel: null, maxOutputTokens: null, temperature: null };
+          const result = { ok: true, thinkingLevel: null, maxOutputTokens: null, temperature: null, warnings: [] };
+          if (!document.querySelector('ms-run-settings')) {
+            const toggleBtn = document.querySelector('button[aria-label*="Run settings" i], button[aria-label*="Toggle run settings" i]');
+            if (toggleBtn) { toggleBtn.click(); await sleep(300); }
+          }
           if (settings && settings.thinkingLevel) {
             const selector = document.querySelector('ms-thinking-level-setting mat-select');
             if (selector) {
               selector.click(); await sleep(300);
               const opt = Array.from(document.querySelectorAll('.mat-mdc-select-panel mat-option')).find(i => i.innerText.trim().toLowerCase() === settings.thinkingLevel.toLowerCase());
               if (opt) { opt.click(); await sleep(250); result.thinkingLevel = document.querySelector('ms-thinking-level-setting mat-select .mat-mdc-select-min-line')?.innerText?.trim() || null; }
-              else { document.body.click(); await sleep(150); }
-            }
+              else { document.body.click(); await sleep(150); result.warnings.push('thinking_option_not_found:' + settings.thinkingLevel); }
+            } else { result.warnings.push('thinking_selector_not_present'); }
           }
           if (settings && settings.maxOutputTokens != null) {
             const adv = document.querySelector('button[data-test-id="advancedGroupHeader"]');
@@ -228,15 +232,15 @@ static class AiStudioDomScripts
             if (input) {
               input.focus(); input.select(); document.execCommand('insertText', false, String(settings.maxOutputTokens));
               input.dispatchEvent(new Event('change', { bubbles: true })); input.blur(); await sleep(150); result.maxOutputTokens = input.value;
-            }
+            } else { result.warnings.push('max_output_tokens_not_present'); }
           }
           if (settings && settings.temperature != null) {
-            const slider = document.querySelector('[data-test-id="temperatureSliderContainer"] input[type="range"][aria-label="Temperature"]');
+            const slider = document.querySelector('[data-test-id="temperatureSliderContainer"] input[type="range"], [data-test-id="temperatureSliderContainer"] input[type="number"], ms-run-settings input[aria-label*="Temperature" i], input[aria-label="Temperature"]');
             if (slider) {
               Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(settings.temperature));
               slider.dispatchEvent(new Event('input', { bubbles: true })); slider.dispatchEvent(new Event('change', { bubbles: true }));
               await sleep(150); result.temperature = slider.value;
-            }
+            } else { result.warnings.push('temperature_control_not_present'); }
           }
           return result;
         }

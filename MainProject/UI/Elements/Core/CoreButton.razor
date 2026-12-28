@@ -6,7 +6,7 @@
 else { @Button() }
 <CoreButtonCss />
 @code {
-    const bool IsLogEnabled = true;
+    const bool IsLogEnabled = false;
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback OnClick { get; set; }

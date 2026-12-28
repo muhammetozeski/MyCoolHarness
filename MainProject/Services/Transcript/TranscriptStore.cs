@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using MyCoolHarness.MainProject.DataModels;
+using MyCoolHarness.MainProject.Localization;
 using MyCoolHarness.MainProject.Services.Tools;
 
 namespace MyCoolHarness.MainProject.Services.Transcript;
@@ -13,7 +14,6 @@ public sealed class TranscriptStore
 {
     const bool IsLogEnabled = true;
     const string SessionFileExtension = ".mch";
-    const string DefaultSessionTitle = "New Session";
 
     /// <summary>Shared process-wide transcript store instance.</summary>
     public static readonly TranscriptStore Shared = new();
@@ -105,7 +105,7 @@ public sealed class TranscriptStore
         HarnessSession session = new()
         {
             Id = Guid.NewGuid().ToString("N"),
-            Title = string.IsNullOrWhiteSpace(title) ? DefaultSessionTitle : title.Trim(),
+            Title = string.IsNullOrWhiteSpace(title) ? Strings.SessionUntitled : title.Trim(),
             WorkingDirectory = resolvedDirectory,
             ProviderKind = providerKind,
             ModelId = modelId,

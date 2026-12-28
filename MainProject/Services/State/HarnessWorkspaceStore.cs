@@ -136,6 +136,13 @@ public sealed class HarnessWorkspaceStore
         NotifyStateChanged();
     }
 
+    /// <summary>Rebuilds <see cref="SessionSummaries"/> from <see cref="TranscriptStore"/> and notifies subscribers.</summary>
+    public void RefreshSessionSummaries()
+    {
+        SessionSummaries = TranscriptStore.Shared.ListSummaries();
+        NotifyStateChanged();
+    }
+
     /// <summary>Changes <see cref="ActiveWorkingDirectory"/> to an existing fully qualified directory, updates the active session, and refreshes catalogs.</summary>
     /// <param name="path">Target fully qualified workspace directory path.</param>
     public void SetWorkingDirectory(string? path)

@@ -444,6 +444,7 @@ internal static class AiStudioSessionWindow
         string overrideJson = BrowserIdentityCatalog.BuildCdpOverrideJson(profile);
         string overrideResponse = await core.CallDevToolsProtocolMethodAsync("Emulation.setUserAgentOverride", overrideJson).AsTask().WaitAsync(ct);
         AiStudioCdpUploader.ThrowIfCdpError(overrideResponse, "Emulation.setUserAgentOverride");
+        _ = await core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", """{"enabled":true}""").AsTask().WaitAsync(ct);
         core.Navigate(targetUrl);
         if (Settings.AiStudioShowWindowByDefault.Value) _ = ApplyVisible(entry);
         return true;

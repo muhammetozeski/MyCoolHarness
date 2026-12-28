@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using MyCoolHarness.MainProject.DataModels;
+using MyCoolHarness.MainProject.Localization;
 using MyCoolHarness.MainProject.Services.Providers;
 using MyCoolHarness.MainProject.Services.State;
 using MyCoolHarness.MainProject.Services.Tools;
@@ -246,7 +247,9 @@ public sealed class AgentLoopService
                             assistantMessage.CacheHitTokens = ev.CacheHitTokens;
                             break;
                         case ProviderStreamEventKind.Error:
-                            assistantMessage.ErrorMessage = string.IsNullOrWhiteSpace(ev.ErrorMessage) ? ev.ErrorCode.ToString() : ev.ErrorMessage;
+                            assistantMessage.ErrorMessage = ev.ErrorCode == ProviderErrorCode.NotAuthenticated
+                                ? Strings.ErrorNotAuthenticated
+                                : string.IsNullOrWhiteSpace(ev.ErrorMessage) ? ev.ErrorCode.ToString() : ev.ErrorMessage;
                             HarnessWorkspaceStore.Shared.LastStatusBanner = assistantMessage.ErrorMessage;
                             hasError = true;
                             break;
@@ -391,7 +394,12 @@ public sealed class AgentLoopService
 
     static void MaybeAssignSessionTitle(HarnessSession session, string promptText)
     {
-        if (!string.Equals(session.Title, DefaultSessionTitle, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(promptText)) return;
+        bool isDefaultTitle =
+            string.IsNullOrWhiteSpace(session.Title) ||
+            string.Equals(session.Title, DefaultSessionTitle, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(session.Title, "Session", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(session.Title, Strings.SessionUntitled, StringComparison.OrdinalIgnoreCase);
+        if (!isDefaultTitle || string.IsNullOrWhiteSpace(promptText)) return;
         string singleLine = promptText.Replace("\r", " ").Replace("\n", " ").Trim();
         session.Title = singleLine.Length <= MaxSessionTitleLength ? singleLine : singleLine[..MaxSessionTitleLength] + "...";
     }
@@ -409,7 +417,7 @@ public sealed class AgentLoopService
             HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
         }
 
-        HarnessWorkspaceStore.Shared.NotifyStateChanged();
+        HarnessWorkspaceStore.Shared.RefreshSessionSummaries();
     }
 
     sealed class ActiveTurnContext(ILlmProvider provider, CancellationTokenSource cts) : IDisposable

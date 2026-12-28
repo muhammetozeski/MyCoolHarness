@@ -27,7 +27,7 @@ public sealed class AiStudioWebProvider : ILlmProvider
     const int DefaultContextWindowTokens = 1_048_576;
     const int Gemini4MaxOutputTokens = 1_048_576;
     const int Gemini3MaxOutputTokens = 65_536;
-    const int RequiredStableCompletionPolls = 3;
+    const int RequiredStableCompletionPolls = 5;
     const int StreamPollIntervalMs = 150;
     const int MaxStreamPollMinutes = 15;
     const int MaxRateLimitRetries = 2;
@@ -216,10 +216,11 @@ public sealed class AiStudioWebProvider : ILlmProvider
     {
         string sessionId = request.Session.Id;
         List<ChatMessage> messages = request.Session.Messages ?? [];
-        ChatMessage? lastMessage = messages.LastOrDefault();
+        int lastInputIndex = FindLastInputMessageIndex(messages);
+        ChatMessage? lastMessage = lastInputIndex >= 0 ? messages[lastInputIndex] : null;
         if (lastMessage?.Role == ChatRole.Tool && state.HasPendingToolCards)
         {
-            (string responsesJson, List<AttachmentItem> omittedImages) = BuildToolResponsesJson(messages);
+            (string responsesJson, List<AttachmentItem> omittedImages) = BuildToolResponsesJson(messages, lastInputIndex);
             if (omittedImages.Count > 0)
             {
                 string warning = $"AI Studio Web function responses do not support embedded images; {omittedImages.Count} image(s) noted as omitted ({string.Join(", ", omittedImages.Select(static a => a.FileName))}).";
@@ -278,8 +279,14 @@ public sealed class AiStudioWebProvider : ILlmProvider
         string? thinkingLevel = request.ThinkingLevel == ThinkingLevel.Off ? null : request.ThinkingLevel.ToString();
         int? maxOutputTokens = request.MaxOutputTokens > 0 ? request.MaxOutputTokens : null;
         string controlsJson = JsonSerializer.Serialize(new { thinkingLevel, maxOutputTokens, temperature = request.Temperature });
-        GenerationControlsResult? controlsResult = await EvaluateJsonAsync<GenerationControlsResult>(sessionId, AiStudioDomScripts.BuildApplyGenerationControlsScript(controlsJson), ct).ConfigureAwait(false);
-        if (ValidateGenerationControlsResult(controlsResult, thinkingLevel, maxOutputTokens) is { } controlsError) return controlsError;
+        if (!string.Equals(state.LastControlsJson, controlsJson, StringComparison.Ordinal))
+        {
+            GenerationControlsResult? controlsResult = await EvaluateJsonAsync<GenerationControlsResult>(sessionId, AiStudioDomScripts.BuildApplyGenerationControlsScript(controlsJson), ct).ConfigureAwait(false);
+            if (ValidateGenerationControlsResult(controlsResult, thinkingLevel, maxOutputTokens) is { } controlsError) return controlsError;
+            if (controlsResult?.Warnings is { Count: > 0 })
+                Log($"[AiStudioWeb] Generation control notes: {string.Join(", ", controlsResult.Warnings)}", LogLevel.Info, isRun: IsLogEnabled);
+            state.LastControlsJson = controlsJson;
+        }
 
         IReadOnlyList<ToolDefinition> tools = request.Tools ?? [];
         try
@@ -427,10 +434,10 @@ public sealed class AiStudioWebProvider : ILlmProvider
                 continue;
             }
             consecutiveNullSnapshots = 0;
-            if (!string.IsNullOrEmpty(snapshot.ThoughtText) && !string.Equals(snapshot.ThoughtText, lastThought, StringComparison.Ordinal))
-                yield return new ProviderStreamEvent(ProviderStreamEventKind.FullThinkingSnapshot, Text: lastThought = snapshot.ThoughtText);
-            if (!string.IsNullOrEmpty(snapshot.AnswerMarkdown) && !string.Equals(snapshot.AnswerMarkdown, lastContent, StringComparison.Ordinal))
-                yield return new ProviderStreamEvent(ProviderStreamEventKind.FullContentSnapshot, Text: lastContent = snapshot.AnswerMarkdown);
+            bool contentUpdated = false;
+            if (!string.IsNullOrEmpty(snapshot.ThoughtText) && !string.Equals(snapshot.ThoughtText, lastThought, StringComparison.Ordinal)) { contentUpdated = true; yield return new ProviderStreamEvent(ProviderStreamEventKind.FullThinkingSnapshot, Text: lastThought = snapshot.ThoughtText); }
+            if (!string.IsNullOrEmpty(snapshot.AnswerMarkdown) && !string.Equals(snapshot.AnswerMarkdown, lastContent, StringComparison.Ordinal)) { contentUpdated = true; yield return new ProviderStreamEvent(ProviderStreamEventKind.FullContentSnapshot, Text: lastContent = snapshot.AnswerMarkdown); }
+            if (contentUpdated) stableCompletePolls = 0;
             if (string.Equals(snapshot.Status, "waiting_function_call", StringComparison.Ordinal) && snapshot.PendingCalls is { Count: > 0 })
             {
                 state.HasPendingToolCards = true;
@@ -473,23 +480,24 @@ public sealed class AiStudioWebProvider : ILlmProvider
         : expectedMaxTokens is not null && string.IsNullOrWhiteSpace(result.MaxOutputTokens) ? $"Failed to apply max output tokens ({expectedMaxTokens}) in AI Studio."
         : string.IsNullOrWhiteSpace(result.Temperature) ? "Failed to apply temperature in AI Studio." : null;
 
-    static (string Json, List<AttachmentItem> OmittedImages) BuildToolResponsesJson(IReadOnlyList<ChatMessage> messages)
+    static int FindLastInputMessageIndex(IReadOnlyList<ChatMessage> messages)
     {
-        List<object> responses = [];
-        List<AttachmentItem> omittedImages = [];
-        for (int i = messages.Count - 1; i >= 0 && messages[i].Role == ChatRole.Tool; i--)
+        int index = messages.Count - 1;
+        while (index >= 0 && messages[index].Role == ChatRole.Assistant && messages[index].IsStreaming) index--;
+        return index;
+    }
+
+    static (string Json, List<AttachmentItem> OmittedImages) BuildToolResponsesJson(IReadOnlyList<ChatMessage> messages, int lastInputIndex)
+    {
+        List<object> responses = []; List<AttachmentItem> omittedImages = [];
+        for (int i = lastInputIndex; i >= 0 && messages[i].Role == ChatRole.Tool; i--)
         {
             string resultText = messages[i].Content ?? string.Empty;
             List<AttachmentItem> visuals = [.. messages[i].Attachments.Where(static a => a.IsVisualImage)];
-            if (visuals.Count > 0)
-            {
-                omittedImages.AddRange(visuals);
-                resultText = $"{resultText}\n[Note: {visuals.Count} visual image attachment(s) omitted because AI Studio Web function responses accept text only: {string.Join(", ", visuals.Select(static a => a.FileName))}]";
-            }
+            if (visuals.Count > 0) { omittedImages.AddRange(visuals); resultText = $"{resultText}\n[Note: {visuals.Count} visual image attachment(s) omitted because AI Studio Web function responses accept text only: {string.Join(", ", visuals.Select(static a => a.FileName))}]"; }
             responses.Add(new { result = resultText });
         }
-        responses.Reverse();
-        omittedImages.Reverse();
+        responses.Reverse(); omittedImages.Reverse();
         return (JsonSerializer.Serialize(responses), omittedImages);
     }
 
@@ -498,24 +506,20 @@ public sealed class AiStudioWebProvider : ILlmProvider
         string? raw = await AiStudioBrowserBridge.EvaluateScriptAsync(sessionId, script, ct).WaitAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(raw) || string.Equals(raw, "null", StringComparison.Ordinal)) return default;
         try { return JsonSerializer.Deserialize<T>(raw, JsonOptions); }
-        catch (JsonException ex)
-        {
-            Log($"[AiStudioWeb] Failed to parse script result as {typeof(T).Name}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
-            return default;
-        }
+        catch (JsonException ex) { Log($"[AiStudioWeb] Failed to parse script result as {typeof(T).Name}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); return default; }
     }
 
     void HandleBridgeStatusChanged(AiStudioBridgeStatus status)
     {
         int currentAuth = status.IsAuthenticated ? 1 : 0;
-        if (Interlocked.Exchange(ref _lastKnownAuthenticated, currentAuth) == 0 && currentAuth == 1)
-        {
-            Volatile.Write(ref _cachedLiveModels, null);
-            Log("[AiStudioWeb] Auth transitioned false -> true; cleared cached live model list.", isRun: IsLogEnabled);
-        }
+        if (Interlocked.Exchange(ref _lastKnownAuthenticated, currentAuth) == 0 && currentAuth == 1) { Volatile.Write(ref _cachedLiveModels, null); Log("[AiStudioWeb] Auth transitioned false -> true; cleared cached live model list.", isRun: IsLogEnabled); }
     }
 
-    static void HandleSessionPromptUrlChanged(string sessionId, string url) => TranscriptStore.Shared.UpdateAiStudioPromptUrl(sessionId, url);
+    static void HandleSessionPromptUrlChanged(string sessionId, string url)
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } active && string.Equals(active.Id, sessionId, StringComparison.Ordinal)) active.AiStudioPromptUrl = url;
+        TranscriptStore.Shared.UpdateAiStudioPromptUrl(sessionId, url);
+    }
     static string ComputeSha256Hex(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
     static bool IsRateLimitText(string? errorText) =>
         !string.IsNullOrWhiteSpace(errorText) &&
@@ -523,9 +527,9 @@ public sealed class AiStudioWebProvider : ILlmProvider
          errorText.Contains("429", StringComparison.OrdinalIgnoreCase) || errorText.Contains("too many requests", StringComparison.OrdinalIgnoreCase));
 
     sealed class RateLimitRetryException(ProviderStreamEvent rateLimitEvent) : Exception(rateLimitEvent.ErrorMessage ?? "Rate limited by AI Studio.") { public ProviderStreamEvent RateLimitEvent { get; } = rateLimitEvent; }
-    sealed class SessionRuntimeState { public int BusyFlag; public string? LastToolsHash; public bool HasPendingToolCards; public string? LastModelId; public string? LastSystemPrompt; }
+    sealed class SessionRuntimeState { public int BusyFlag; public string? LastToolsHash; public bool HasPendingToolCards; public string? LastModelId; public string? LastSystemPrompt; public string? LastControlsJson; }
     sealed record BasicScriptResult(bool Ok, string? Error);
-    sealed record GenerationControlsResult(bool? Ok, string? Error, string? ThinkingLevel, string? MaxOutputTokens, string? Temperature);
+    sealed record GenerationControlsResult(bool? Ok, string? Error, string? ThinkingLevel, string? MaxOutputTokens, string? Temperature, List<string>? Warnings = null);
     sealed record SubmitScriptResult(bool Ok, string? Error, int TurnsCountBefore, int TurnsCountBeforeSubmit);
     sealed record ChipCountResult(int Count, int AfterCount, bool SpinnerCleared, string? Error);
     sealed record UploadScriptResult(bool Ok, string? Method, int BeforeCount, int AfterCount, bool SpinnerCleared, string? Error);

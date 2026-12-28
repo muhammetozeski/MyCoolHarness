@@ -19,6 +19,8 @@ public static class AiStudioWebViewHost
     const int EnvironmentInitRetryCount = 2;
     const int EnvironmentInitAttemptTimeoutSeconds = 20;
     const int EnvironmentInitTotalTimeoutSeconds = 60;
+    const int InitialAuthSettleTimeoutSeconds = 8;
+    const int InitialAuthPollIntervalMs = 300;
     const string DefaultAiStudioUrl = "https://aistudio.google.com/prompts/new_chat";
     const string StealthBrowserArgs =
         "--disable-blink-features=AutomationControlled " +
@@ -133,7 +135,7 @@ public static class AiStudioWebViewHost
                 ct).WaitAsync(ct);
 
             Sessions[sessionId] = created;
-            return await GetStatusAsync(sessionId, ct).WaitAsync(ct);
+            return await WaitForInitialAuthSettleAsync(sessionId, ct).WaitAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -278,6 +280,22 @@ public static class AiStudioWebViewHost
         return status;
     }
 
+    static async Task<AiStudioBridgeStatus> WaitForInitialAuthSettleAsync(string sessionId, CancellationToken ct)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(InitialAuthSettleTimeoutSeconds);
+        AiStudioBridgeStatus status = await GetStatusAsync(sessionId, ct).WaitAsync(ct);
+        while (!status.IsAuthenticated &&
+               status.IsInitialized &&
+               !(status.CurrentUrl?.Contains("accounts.google", StringComparison.OrdinalIgnoreCase) ?? false) &&
+               DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(InitialAuthPollIntervalMs, ct).WaitAsync(ct);
+            status = await GetStatusAsync(sessionId, ct).WaitAsync(ct);
+        }
+
+        return status;
+    }
+
     /// <summary>Closes the browser window bound to <paramref name="sessionId"/>.</summary>
     /// <param name="sessionId">Harness session identifier.</param>
     /// <returns>Task completing once the window close call finishes.</returns>
@@ -331,13 +349,22 @@ public static class AiStudioWebViewHost
         string? initialUrl,
         CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(initialUrl) &&
-            !string.Equals(existing.CurrentUrl, AiStudioSessionWindow.ResolveTargetUrl(initialUrl), StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(initialUrl))
         {
-            await AiStudioSessionWindow.NavigateAsync(existing, initialUrl, ct).WaitAsync(ct);
+            string resolvedTarget = AiStudioSessionWindow.ResolveTargetUrl(initialUrl);
+            bool targetIsNewChat = resolvedTarget.EndsWith("/prompts/new_chat", StringComparison.OrdinalIgnoreCase);
+            bool alreadyInSavedPrompt = !string.IsNullOrWhiteSpace(existing.CurrentUrl) &&
+                existing.CurrentUrl.Contains("aistudio.google.com/prompts/", StringComparison.OrdinalIgnoreCase) &&
+                !existing.CurrentUrl.EndsWith("/prompts/new_chat", StringComparison.OrdinalIgnoreCase);
+            if (!(targetIsNewChat && alreadyInSavedPrompt) &&
+                !string.Equals(existing.CurrentUrl, resolvedTarget, StringComparison.Ordinal))
+            {
+                await AiStudioSessionWindow.NavigateAsync(existing, resolvedTarget, ct).WaitAsync(ct);
+                return await WaitForInitialAuthSettleAsync(sessionId, ct).WaitAsync(ct);
+            }
         }
 
-        return await GetStatusAsync(sessionId, ct).WaitAsync(ct);
+        return await WaitForInitialAuthSettleAsync(sessionId, ct).WaitAsync(ct);
     }
 
     static async Task<CoreWebView2Environment> EnsureSharedEnvironmentAsync(DispatcherQueue queue, CancellationToken ct)

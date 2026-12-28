@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using Microsoft.Maui.LifecycleEvents;
 using MyCoolHarness.MainProject.Infrastructure;
 #if WINDOWS
 using MyCoolHarness.Platforms.Windows;
@@ -25,6 +26,15 @@ public static class MauiProgram
             .ConfigureFonts(static fonts =>
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
+            })
+            .ConfigureLifecycleEvents(static events =>
+            {
+#if WINDOWS
+                events.AddWindows(static windows =>
+                {
+                    windows.OnWindowCreated(FramelessWindowHost.AttachWindow);
+                });
+#endif
             });
 
         builder.Services.AddMauiBlazorWebView();

@@ -76,7 +76,7 @@ public static class FramelessWindowHost
     const uint WmNcUahDrawCaption = 0x00AE;
     const uint WmNcUahDrawFrame = 0x00AF;
     const int HitTestIntervalMs = 10;
-    const int MaxTitleBarSearchDepth = 5;
+    const int MaxTitleBarSearchDepth = 16;
 
     const WINDOW_STYLE FrameStyleMask =
         WINDOW_STYLE.WS_CAPTION | WINDOW_STYLE.WS_BORDER | WINDOW_STYLE.WS_DLGFRAME |
@@ -160,6 +160,9 @@ public static class FramelessWindowHost
         ArgumentNullException.ThrowIfNull(webView);
         MainWebView = webView;
         MainWebViewReady = webView.CoreWebView2 is not null;
+        StripTopChromeFromAncestors(webView);
+        webView.SizeChanged += static (sender, _) => { if (sender is WebView2 wv) StripTopChromeFromAncestors(wv); };
+        if (NativeWindow is not null) CollapseMauiTitleBarIfPresent(NativeWindow);
     }
 
     /// <summary>Transforms the MAUI WinUI 3 window into a borderless transparent full-workarea stage and starts pixel hit-testing.</summary>
@@ -202,24 +205,12 @@ public static class FramelessWindowHost
     /// <summary>Restores, foregrounds, and focuses the main window and Blazor WebView2 in interactive mode only.</summary>
     public static void RestoreMainWindowFocus()
     {
-        if (IsNonInteractiveProcess || MainWindowHandle.IsNull || Closing)
-        {
-            return;
-        }
-
-        if (PInvoke.IsIconic(MainWindowHandle))
-        {
-            PInvoke.ShowWindow(MainWindowHandle, SHOW_WINDOW_CMD.SW_RESTORE);
-        }
-
+        if (IsNonInteractiveProcess || MainWindowHandle.IsNull || Closing) return;
+        if (PInvoke.IsIconic(MainWindowHandle)) PInvoke.ShowWindow(MainWindowHandle, SHOW_WINDOW_CMD.SW_RESTORE);
         PInvoke.SetForegroundWindow(MainWindowHandle);
         MainDispatcherQueue?.TryEnqueue(static () =>
         {
-            if (MainWebView is null || MainWindowHandle.IsNull)
-            {
-                return;
-            }
-
+            if (MainWebView is null || MainWindowHandle.IsNull) return;
             _ = MainWebView.Focus(FocusState.Programmatic);
             HWND childFocusTarget = FindFirstChromeChild(MainWindowHandle);
             PInvoke.SetFocus(childFocusTarget.IsNull ? MainWindowHandle : childFocusTarget);
@@ -229,20 +220,13 @@ public static class FramelessWindowHost
     /// <summary>Minimizes the main desktop window.</summary>
     public static void MinimizeMainWindow()
     {
-        if (!MainWindowHandle.IsNull && !Closing)
-        {
-            PInvoke.ShowWindow(MainWindowHandle, SHOW_WINDOW_CMD.SW_MINIMIZE);
-        }
+        if (!MainWindowHandle.IsNull && !Closing) PInvoke.ShowWindow(MainWindowHandle, SHOW_WINDOW_CMD.SW_MINIMIZE);
     }
 
     /// <summary>Closes the main desktop window on its UI dispatcher thread.</summary>
     public static void CloseMainWindow()
     {
-        if (MainDispatcherQueue is null || NativeWindow is null)
-        {
-            return;
-        }
-
+        if (MainDispatcherQueue is null || NativeWindow is null) return;
         MainDispatcherQueue.TryEnqueue(static () => NativeWindow?.Close());
     }
 
@@ -250,10 +234,7 @@ public static class FramelessWindowHost
     /// <param name="alpha">Minimum alpha byte (0-255) that intercepts mouse clicks.</param>
     public static void SetMinimumClickableAlpha(byte alpha)
     {
-        if (HitTestEngine is not null)
-        {
-            HitTestEngine.MinimumClickableAlpha = alpha;
-        }
+        if (HitTestEngine is not null) HitTestEngine.MinimumClickableAlpha = alpha;
     }
 
     /// <summary>Captures the main Blazor WebView2 surface to a PNG file via <c>CoreWebView2.CapturePreviewAsync</c> without stealing focus.</summary>
@@ -261,26 +242,14 @@ public static class FramelessWindowHost
     /// <returns>True when the PNG was written successfully; otherwise false.</returns>
     public static async Task<bool> CaptureMainWindowScreenshotAsync(string outputPngPath)
     {
-        if (string.IsNullOrWhiteSpace(outputPngPath) || MainDispatcherQueue is null || Closing)
-        {
-            return false;
-        }
-
+        if (string.IsNullOrWhiteSpace(outputPngPath) || MainDispatcherQueue is null || Closing) return false;
         string fullPath = Path.GetFullPath(outputPngPath);
-        string? directory = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
+        if (Path.GetDirectoryName(fullPath) is { Length: > 0 } directory) Directory.CreateDirectory(directory);
 
         byte[]? pngBytes = await AiStudioSessionWindow.RunOnDispatcherAsync<byte[]?>(MainDispatcherQueue, static async () =>
         {
             CoreWebView2? core = MainWebView?.CoreWebView2;
-            if (core is null)
-            {
-                return null;
-            }
-
+            if (core is null) return null;
             using InMemoryRandomAccessStream stream = new();
             await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).AsTask();
             stream.Seek(0);
@@ -397,47 +366,92 @@ public static class FramelessWindowHost
     static void CollapseMauiTitleBarIfPresent(Microsoft.UI.Xaml.Window nativeWindow)
     {
         nativeWindow.ExtendsContentIntoTitleBar = false;
-        if (nativeWindow.Content is not DependencyObject root)
-        {
-            return;
-        }
-
+        if (nativeWindow.Content is not DependencyObject root) return;
         CollapseTitleBarRecursive(root, 0);
-        if (root is FrameworkElement element && !element.IsLoaded)
+        if (root is not FrameworkElement element) return;
+
+        void OnLayoutOrLoaded(object? sender, object args)
         {
-            void OnLoaded(object sender, RoutedEventArgs args)
+            nativeWindow.ExtendsContentIntoTitleBar = false;
+            if (CollapseTitleBarRecursive(element, 0))
             {
                 element.Loaded -= OnLoaded;
-                nativeWindow.ExtendsContentIntoTitleBar = false;
-                CollapseTitleBarRecursive(element, 0);
+                element.LayoutUpdated -= OnLayoutOrLoaded;
             }
+        }
 
-            element.Loaded += OnLoaded;
+        void OnLoaded(object sender, RoutedEventArgs args) => OnLayoutOrLoaded(sender, args);
+        element.Loaded += OnLoaded;
+        element.LayoutUpdated += OnLayoutOrLoaded;
+    }
+
+    static void StripTopChromeFromAncestors(DependencyObject leaf)
+    {
+        DependencyObject? current = leaf;
+        while (current is not null)
+        {
+            DependencyObject? parent = VisualTreeHelper.GetParent(current);
+            if (current is FrameworkElement elem)
+            {
+                if (elem.Margin.Top > 0) elem.Margin = new Microsoft.UI.Xaml.Thickness(elem.Margin.Left, 0, elem.Margin.Right, elem.Margin.Bottom);
+                if (elem is Control ctrl && ctrl.Padding.Top > 0) ctrl.Padding = new Microsoft.UI.Xaml.Thickness(ctrl.Padding.Left, 0, ctrl.Padding.Right, ctrl.Padding.Bottom);
+                if (elem is Microsoft.UI.Xaml.Controls.Border border && border.Padding.Top > 0) border.Padding = new Microsoft.UI.Xaml.Thickness(border.Padding.Left, 0, border.Padding.Right, border.Padding.Bottom);
+            }
+            if (parent is Microsoft.UI.Xaml.Controls.Grid grid && current is FrameworkElement childElem)
+            {
+                int row = Microsoft.UI.Xaml.Controls.Grid.GetRow(childElem);
+                for (int r = 0; r < row && r < grid.RowDefinitions.Count; r++)
+                {
+                    grid.RowDefinitions[r].Height = new Microsoft.UI.Xaml.GridLength(0);
+                    grid.RowDefinitions[r].MinHeight = 0;
+                    grid.RowDefinitions[r].MaxHeight = 0;
+                }
+            }
+            if (parent is NavigationView navView)
+            {
+                navView.IsTitleBarAutoPaddingEnabled = false;
+                navView.AlwaysShowHeader = false;
+                navView.Header = null;
+            }
+            current = parent;
         }
     }
 
-    static void CollapseTitleBarRecursive(DependencyObject node, int depth)
+    static bool CollapseTitleBarRecursive(DependencyObject node, int depth)
     {
-        if (depth > MaxTitleBarSearchDepth)
+        if (depth > MaxTitleBarSearchDepth) return false;
+        bool stripped = false;
+        if (node is NavigationView navView)
         {
-            return;
+            navView.IsTitleBarAutoPaddingEnabled = false;
+            navView.IsPaneToggleButtonVisible = false;
+            navView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
+            navView.AlwaysShowHeader = false;
+            navView.Header = null;
+            navView.Padding = new Microsoft.UI.Xaml.Thickness(0);
+            navView.Margin = new Microsoft.UI.Xaml.Thickness(0);
+            stripped = true;
         }
-
-        if (node is FrameworkElement element &&
+        else if (node is FrameworkElement element &&
             (element.Name.Equals("AppTitleBarContainer", StringComparison.Ordinal) ||
-             element.Name.Equals("AppTitleBar", StringComparison.Ordinal)))
+             element.Name.Equals("AppTitleBar", StringComparison.Ordinal) ||
+             element.Name.Equals("AppTitleBarContentControl", StringComparison.Ordinal) ||
+             element.Name.Equals("TopNavArea", StringComparison.Ordinal)))
         {
             element.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
             element.Height = 0;
             element.MinHeight = 0;
-            return;
+            element.Margin = new Microsoft.UI.Xaml.Thickness(0);
+            stripped = true;
         }
 
         int childCount = VisualTreeHelper.GetChildrenCount(node);
         for (int index = 0; index < childCount; index++)
         {
-            CollapseTitleBarRecursive(VisualTreeHelper.GetChild(node, index), depth + 1);
+            if (CollapseTitleBarRecursive(VisualTreeHelper.GetChild(node, index), depth + 1)) stripped = true;
         }
+
+        return stripped;
     }
 
     static HWND FindFirstChromeChild(HWND parent)
@@ -445,11 +459,7 @@ public static class FramelessWindowHost
         HWND found = HWND.Null;
         PInvoke.EnumChildWindows(parent, (child, _) =>
         {
-            if (!PInvoke.IsWindowVisible(child))
-            {
-                return true;
-            }
-
+            if (!PInvoke.IsWindowVisible(child)) return true;
             Span<char> className = stackalloc char[64];
             int length = PInvoke.GetClassName(child, className);
             if (length > 0 && className[..length].StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal))
@@ -457,7 +467,6 @@ public static class FramelessWindowHost
                 found = child;
                 return false;
             }
-
             return true;
         }, new LPARAM(0));
         return found;
@@ -465,42 +474,24 @@ public static class FramelessWindowHost
 
     static unsafe LRESULT WndSubclassProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam, nuint uIdSubclass, nuint dwRefData)
     {
-        if (uMsg is PInvoke.WM_NCCALCSIZE or PInvoke.WM_NCPAINT or WmNcUahDrawCaption or WmNcUahDrawFrame)
-        {
-            return new LRESULT(0);
-        }
-
-        if (uMsg == PInvoke.WM_NCACTIVATE)
-        {
-            return new LRESULT(1);
-        }
+        if (uMsg is PInvoke.WM_NCCALCSIZE or PInvoke.WM_NCPAINT or WmNcUahDrawCaption or WmNcUahDrawFrame) return new LRESULT(0);
+        if (uMsg == PInvoke.WM_NCACTIVATE) return new LRESULT(1);
 
         if (uMsg is PInvoke.WM_SETTEXT or PInvoke.WM_SETICON)
         {
             nint previousStyle = PInvoke.GetWindowLongPtr(hWnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
             nint visibleBit = (nint)WINDOW_STYLE.WS_VISIBLE;
             bool wasVisible = (previousStyle & visibleBit) != 0;
-            if (wasVisible)
-            {
-                PInvoke.SetWindowLongPtr(hWnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, previousStyle & ~visibleBit);
-            }
-
+            if (wasVisible) PInvoke.SetWindowLongPtr(hWnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, previousStyle & ~visibleBit);
             LRESULT result = PInvoke.DefSubclassProc(hWnd, uMsg, wParam, lParam);
-            if (wasVisible)
-            {
-                PInvoke.SetWindowLongPtr(hWnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, previousStyle);
-            }
-
+            if (wasVisible) PInvoke.SetWindowLongPtr(hWnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, previousStyle);
             return result;
         }
 
         if (uMsg == PInvoke.WM_ERASEBKGND)
         {
             if (wParam.Value != 0 && PInvoke.GetClientRect(hWnd, out RECT clientRect))
-            {
                 PInvoke.PatBlt(new HDC((nint)wParam.Value), 0, 0, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top, ROP_CODE.BLACKNESS);
-            }
-
             return new LRESULT(1);
         }
 
@@ -515,11 +506,7 @@ public static class FramelessWindowHost
 
     static void Shutdown()
     {
-        if (Closing)
-        {
-            return;
-        }
-
+        if (Closing) return;
         Closing = true;
         MainWebViewReady = false;
         DebugApiServer.StopActive();
@@ -531,9 +518,7 @@ public static class FramelessWindowHost
             try
             {
                 if (!PInvoke.RemoveWindowSubclass(MainWindowHandle, SubclassKeepAlive, SubclassId))
-                {
                     Log("[FramelessWindowHost] RemoveWindowSubclass returned false during shutdown.", LogLevel.Warning, isRun: IsLogEnabled);
-                }
             }
             catch (ExternalException ex)
             {

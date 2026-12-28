@@ -125,10 +125,20 @@ static class RuntimeVerificationTests
         }
     }
 
+    static int CountLinesShared(string path)
+    {
+        if (!File.Exists(path)) return 0;
+        using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using StreamReader reader = new(fs);
+        int count = 0;
+        while (reader.ReadLine() is not null) count++;
+        return count;
+    }
+
     static void TestLoggerEphemeralScope()
     {
         string logPath = Logger.LogFileName;
-        int linesBefore = File.Exists(logPath) ? File.ReadAllLines(logPath).Length : 0;
+        int linesBefore = CountLinesShared(logPath);
         string marker = "EPHEMERAL_MARKER_" + Guid.NewGuid().ToString("N");
 
         using (Logger.BeginEphemeralScope())
@@ -139,7 +149,7 @@ static class RuntimeVerificationTests
         }
 
         Assert(!Logger.IsInEphemeralScope, "IsInEphemeralScope must reset after scope disposal.");
-        int linesAfter = File.Exists(logPath) ? File.ReadAllLines(logPath).Length : 0;
+        int linesAfter = CountLinesShared(logPath);
         Assert(linesAfter == linesBefore, $"Ephemeral scope must write 0 lines to disk (before={linesBefore}, after={linesAfter}).");
         Assert(!Logger.GetAllLogsText().Contains(marker, StringComparison.Ordinal), "Ephemeral marker must not be retained in memory buffers.");
     }

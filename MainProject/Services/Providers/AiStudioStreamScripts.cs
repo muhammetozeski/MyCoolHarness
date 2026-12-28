@@ -25,17 +25,29 @@ static class AiStudioStreamScripts
           if (!promptInput) return { ok: false, error: 'prompt_textarea_not_found', turnsCountBefore: 0 };
 
           const turnsCountBefore = document.querySelectorAll('ms-chat-turn').length;
+          promptInput.click();
           promptInput.focus();
           promptInput.select();
-          document.execCommand('insertText', false, promptText);
-          await sleep(150);
+          const execOk = document.execCommand('insertText', false, promptText);
+          if (!execOk || promptInput.value !== promptText) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+            if (setter) setter.call(promptInput, promptText);
+            else promptInput.value = promptText;
+            promptInput.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: promptText }));
+            promptInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          await sleep(200);
 
           const runButton = await waitUntil(() => {
-            const button = document.querySelector('ms-run-button button');
+            const button = document.querySelector('ms-run-button button, button[aria-label="Run"], button[type="submit"][aria-label*="Run" i]');
             return button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' ? button : null;
           }, 5000, 40);
 
-          if (!runButton) return { ok: false, error: 'run_button_unavailable', turnsCountBefore };
+          if (!runButton) {
+            const btn = document.querySelector('ms-run-button button, button[aria-label="Run"]');
+            const diag = `valLen=${(promptInput.value || '').length},btn=${!!btn},dis=${btn?.disabled},ariaDis=${btn?.getAttribute('aria-disabled')},txt=${(btn?.innerText || '').trim().slice(0, 30)}`;
+            return { ok: false, error: `run_button_unavailable (${diag})`, turnsCountBefore };
+          }
           runButton.click();
           return { ok: true, turnsCountBefore };
         }
@@ -75,9 +87,17 @@ static class AiStudioStreamScripts
             const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload ?? {});
 
             input.scrollIntoView({ block: 'center' });
+            input.click();
             input.focus();
             input.select();
-            document.execCommand('insertText', false, serialized);
+            const execOk = document.execCommand('insertText', false, serialized);
+            if (!execOk || input.value !== serialized) {
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+              if (setter) setter.call(input, serialized);
+              else input.value = serialized;
+              input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: serialized }));
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
 
             const enabled = await waitUntil(
               () => sendButton.getAttribute('aria-disabled') === 'false' && !sendButton.classList.contains('invalid'),

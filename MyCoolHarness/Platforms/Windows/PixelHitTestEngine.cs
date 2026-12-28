@@ -37,20 +37,20 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
     readonly bool[] SlotPending = new bool[StagingSlotCount];
 
     ID3D11Device? D3dDevice;
+    nint D3dDevicePointer;
     ID3D11DeviceContext? D3dContext;
     nint D3dContextPointer;
     IDirect3DDevice? WinrtDevice;
     GraphicsCaptureItem? CaptureItem;
     Direct3D11CaptureFramePool? FramePool;
     GraphicsCaptureSession? CaptureSession;
-    ID3D11Texture2D? GpuCacheTexture;
     nint GpuCachePointer;
 
     int WriteSlot, TextureWidth, TextureHeight, LastCursorX, LastCursorY;
     bool StagingPrimed, IsClickThrough, WasAnyMouseButtonDown, MouseDownStartedInsideWindow, Disposed;
     volatile byte ActiveMinimumClickableAlpha;
     volatile bool CaptureRunning;
-    byte LastAlpha;
+    byte LastAlpha = byte.MaxValue;
 
     /// <summary>Gets or sets the minimum pixel alpha (0-255) that intercepts mouse input instead of passing clicks through.</summary>
     public byte MinimumClickableAlpha
@@ -133,6 +133,7 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             StagingTextures[index] = null;
         }
         ReleaseComPointer(ref D3dContextPointer);
+        ReleaseComPointer(ref D3dDevicePointer);
         D3dContext = null;
         D3dDevice = null;
         WinrtDevice = null;
@@ -149,7 +150,12 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
 
     void SampleCursorAlpha(int localX, int localY, bool cursorMoved, bool gotNewFrame)
     {
-        if (localX < 0 || localY < 0 || localX >= TextureWidth || localY >= TextureHeight || GpuCachePointer == 0)
+        if (GpuCachePointer == 0 || TextureWidth <= 0 || TextureHeight <= 0)
+        {
+            return;
+        }
+
+        if (localX < 0 || localY < 0 || localX >= TextureWidth || localY >= TextureHeight)
         {
             LastAlpha = 0;
             return;
@@ -241,6 +247,7 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             default(ReadOnlySpan<D3D_FEATURE_LEVEL>), PInvoke.D3D11_SDK_VERSION,
             out D3dDevice, out D3D_FEATURE_LEVEL featureLevel, out D3dContext).ThrowOnFailure();
 
+        D3dDevicePointer = Marshal.GetComInterfaceForObject(D3dDevice, typeof(ID3D11Device));
         D3dContextPointer = Marshal.GetComInterfaceForObject(D3dContext, typeof(ID3D11DeviceContext));
 
         D3D11_TEXTURE2D_DESC stagingDesc = new()
@@ -313,15 +320,13 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
             Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT, BindFlags = 0, CPUAccessFlags = 0, MiscFlags = 0
         };
-        if (D3dDevice is null) return;
-        D3dDevice.CreateTexture2D(in gpuDesc, null, out GpuCacheTexture);
-        GpuCachePointer = Marshal.GetComInterfaceForObject(GpuCacheTexture, typeof(ID3D11Texture2D));
+        if (D3dDevicePointer == 0) return;
+        Marshal.ThrowExceptionForHR(DeviceCreateTexture2D(D3dDevicePointer, in gpuDesc, 0, out GpuCachePointer));
     }
 
     void ReleaseGpuCacheTexture()
     {
         ReleaseComPointer(ref GpuCachePointer);
-        GpuCacheTexture = null;
     }
 
     void SetClickThrough(bool enable)
@@ -386,6 +391,14 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
         Guid texIid = Texture2DIid;
         Marshal.ThrowExceptionForHR(access.GetInterface(in texIid, out nint texPtr));
         return texPtr;
+    }
+
+    static int DeviceCreateTexture2D(nint devicePtr, in D3D11_TEXTURE2D_DESC desc, nint initialData, out nint texturePtr)
+    {
+        void** vtable = *(void***)devicePtr;
+        delegate* unmanaged[Stdcall]<nint, in D3D11_TEXTURE2D_DESC, nint, out nint, int> fn =
+            (delegate* unmanaged[Stdcall]<nint, in D3D11_TEXTURE2D_DESC, nint, out nint, int>)vtable[5];
+        return fn(devicePtr, in desc, initialData, out texturePtr);
     }
 
     static void ContextCopySubresourceRegion(nint contextPtr, nint dstPtr, nint srcPtr, in D3D11_BOX box)
