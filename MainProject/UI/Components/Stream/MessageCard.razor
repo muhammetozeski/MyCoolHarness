@@ -1,0 +1,198 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<MessageCardCss />
+
+<article class="msg-card @RoleCssClass">
+    <header class="msg-header">
+        <div class="msg-header-left">
+            <span class="msg-role-badge @RoleCssClass">@RoleDisplayName</span>
+            <span class="msg-timestamp">@Message.TimestampUtc.ToLocalTime().ToString("HH:mm")</span>
+            @if (Message.IsStreaming)
+            {
+                <div class="msg-streaming-badge">
+                    <CoreSpinner SizePx="@AppMeasures.Size.Px12" BorderWidthPx="@AppMeasures.Border.Medium" />
+                    <span>@Strings.MessageStreaming</span>
+                </div>
+            }
+        </div>
+
+        <div class="msg-header-actions">
+            @if (!string.IsNullOrEmpty(Message.Content))
+            {
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="msg-action-btn"
+                            title="@Strings.MessageCopy"
+                            OnClick="CopyMessageContentAsync">
+                    @(_copied ? Strings.LabelCopied : Strings.ButtonCopy)
+                </CoreButton>
+            }
+        </div>
+    </header>
+
+    @if (Message.Attachments.Count > 0)
+    {
+        <div class="msg-attachments">
+            @foreach (AttachmentItem attachment in Message.Attachments)
+            {
+                @if (attachment.IsVisualImage && TryGetPreviewDataUri(attachment) is { Length: > 0 } dataUri)
+                {
+                    <div class="msg-image-frame" title="@attachment.FileName">
+                        <img class="msg-image-preview" src="@dataUri" alt="@attachment.FileName" />
+                        <span class="msg-image-caption">@attachment.FileName</span>
+                    </div>
+                }
+                else
+                {
+                    <CoreChip Text="@FormatAttachmentChipText(attachment)"
+                              Icon="@(attachment.IsVisualImage ? "🖼" : "📎")"
+                              Background="@AppColors.SurfaceStrong"
+                              TextColor="@AppColors.TextSecondary"
+                              PaddingX="@AppMeasures.Space.Px8"
+                              PaddingY="@AppMeasures.Space.Px4"
+                              FontSize="@AppMeasures.Font.XSmall" />
+                }
+            }
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Message.ThinkingContent))
+    {
+        <ThinkingBlock Content="@Message.ThinkingContent" IsStreaming="@Message.IsStreaming" />
+    }
+
+    @if (!string.IsNullOrEmpty(Message.Content))
+    {
+        @if (Message.Role == ChatRole.Assistant || Message.Role == ChatRole.System)
+        {
+            <MarkdownView Content="@Message.Content" />
+        }
+        else if (Message.Role == ChatRole.User)
+        {
+            <div class="msg-plain-text">@Message.Content</div>
+        }
+        else if (Message.ToolCalls.Count == 0)
+        {
+            <div class="msg-plain-text">@Message.Content</div>
+        }
+    }
+
+    @if (Message.ToolCalls.Count > 0)
+    {
+        <div class="msg-tool-list">
+            @foreach (ToolCallRecord call in Message.ToolCalls)
+            {
+                <ToolExecutionCard @key="call.CallId"
+                                   ToolCall="call"
+                                   IsPendingApproval="@IsCallPendingApproval(call)"
+                                   OnApprove="OnApproveTool"
+                                   OnApproveAlways="OnApproveToolAlways"
+                                   OnDeny="OnDenyTool" />
+            }
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Message.ErrorMessage))
+    {
+        <div class="msg-error-banner">@Message.ErrorMessage</div>
+    }
+
+    @if (HasUsageMetrics)
+    {
+        <footer class="msg-footer">
+            <span class="msg-usage-text">
+                @string.Format(Strings.MessageUsageFormat, Message.InputTokens, Message.OutputTokens)
+            </span>
+            @if (Message.CacheHitTokens > 0)
+            {
+                <CoreChip Text="@($"KV: {string.Format(Strings.LabelTokensCount, Message.CacheHitTokens)}")"
+                          Background="@AppColors.SurfaceTintPrimary"
+                          TextColor="@AppColors.TextSuccess"
+                          PaddingX="@AppMeasures.Space.Px8"
+                          PaddingY="@AppMeasures.Space.Px2"
+                          FontSize="@AppMeasures.Font.XSmall" />
+            }
+        </footer>
+    }
+</article>
+
+@code {
+    /// <summary>Gets or sets the transcript message to render.</summary>
+    [Parameter, EditorRequired] public ChatMessage Message { get; set; } = default!;
+
+    /// <summary>Gets or sets the call ID currently awaiting explicit user approval.</summary>
+    [Parameter] public string? PendingApprovalCallId { get; set; }
+
+    /// <summary>Raised when the user approves a pending tool call once.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApproveTool { get; set; }
+
+    /// <summary>Raised when the user approves a pending tool call and remembers auto-allow.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApproveToolAlways { get; set; }
+
+    /// <summary>Raised when the user rejects a pending tool call.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnDenyTool { get; set; }
+
+    readonly Dictionary<string, string> _previewCache = new(StringComparer.Ordinal);
+    bool _copied;
+
+    bool HasUsageMetrics => Message.InputTokens > 0 || Message.OutputTokens > 0 || Message.CacheHitTokens > 0;
+
+    string RoleCssClass => Message.Role switch
+    {
+        ChatRole.User => "role-user",
+        ChatRole.Assistant => "role-assistant",
+        ChatRole.System => "role-system",
+        ChatRole.Tool => "role-tool",
+        _ => "role-assistant"
+    };
+
+    string RoleDisplayName => Message.Role switch
+    {
+        ChatRole.User => Strings.RoleUser,
+        ChatRole.Assistant => Strings.RoleAssistant,
+        ChatRole.System => Strings.RoleSystem,
+        ChatRole.Tool => Strings.RoleTool,
+        _ => Strings.RoleAssistant
+    };
+
+    bool IsCallPendingApproval(ToolCallRecord call) =>
+        call.Status == ToolExecutionStatus.PendingApproval ||
+        (!string.IsNullOrEmpty(PendingApprovalCallId) &&
+         string.Equals(call.CallId, PendingApprovalCallId, StringComparison.Ordinal));
+
+    string? TryGetPreviewDataUri(AttachmentItem item)
+    {
+        if (_previewCache.TryGetValue(item.Id, out string? cached))
+        {
+            return cached;
+        }
+
+        if (SessionAttachmentService.Shared.TryReadBase64Payload(item, out string base64, out string mime))
+        {
+            string uri = $"data:{mime};base64,{base64}";
+            _previewCache[item.Id] = uri;
+            return uri;
+        }
+
+        _previewCache[item.Id] = string.Empty;
+        return null;
+    }
+
+    static string FormatAttachmentChipText(AttachmentItem item)
+    {
+        string suffix = item.StoragePath.StartsWith(AppConstants.EphemeralAttachmentPrefix, StringComparison.Ordinal)
+            ? $" · {Strings.AttachmentEphemeralBadge}"
+            : string.Empty;
+        return $"{item.FileName}{suffix}";
+    }
+
+    async Task CopyMessageContentAsync()
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(Message.Content);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        _copied = false;
+    }
+}

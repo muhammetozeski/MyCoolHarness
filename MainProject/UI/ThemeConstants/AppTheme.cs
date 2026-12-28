@@ -1,205 +1,212 @@
 namespace MyCoolHarness.MainProject.Constants.ThemeConstants
 {
     /// <summary>
-    /// Immutable design palette consumed by <see cref="AppColors"/> via <see cref="ThemeManager.Current"/>.
-    /// Holds every color, gradient pair, and aurora backdrop stop the UI renders. Swap the active theme
-    /// with <see cref="ThemeManager.Apply"/> and the whole UI re-skins on the next render.
+    /// Immutable design palette read through <see cref="AppColors"/> and swapped via <see cref="ThemeManager.Apply"/>.
     /// </summary>
     public sealed record AppTheme
     {
-        /// <summary>Optional compact control background surface color.</summary>
-        public Color? Control { get; init; }
-        /// <summary>Optional compact control hover surface color.</summary>
-        public Color? ControlHover { get; init; }
-        /// <summary>Optional compact control border stroke color.</summary>
-        public Color? ControlBorder { get; init; }
-        /// <summary>Human-readable palette name.</summary>
+        /// <summary>Stable theme identifier persisted in settings (for example <c>StudioObsidian</c>).</summary>
+        public required string Key { get; init; }
+
+        /// <summary>Human-readable palette name shown in settings pickers.</summary>
         public required string Name { get; init; }
 
-        // Page background — the aurora-lit night sky behind every screen.
+        /// <summary>Indicates whether the theme uses a dark background luminance.</summary>
+        public bool IsDark { get; init; } = true;
 
-        /// <summary> Deepest tone of the page background — the near-black night-sky color that shows where the aurora glow stops fade out. </summary>
+        /// <summary>Optional compact control background surface color.</summary>
+        public Color? Control { get; init; }
+
+        /// <summary>Optional compact control hover surface color.</summary>
+        public Color? ControlHover { get; init; }
+
+        /// <summary>Optional compact control border stroke color.</summary>
+        public Color? ControlBorder { get; init; }
+
+        /// <summary>Deepest page backdrop color beneath gradients and panels.</summary>
         public required Color BackgroundDeep { get; init; }
 
-        /// <summary> Slightly lifted background tone layered above <see cref="BackgroundDeep"/>; visible at the top of the viewport before the aurora colors take over. </summary>
+        /// <summary>Lifted page backdrop tone paired with <see cref="BackgroundDeep"/>.</summary>
         public required Color BackgroundBase { get; init; }
 
-        // Brand colors — the two/three colors that identify the app.
-
-        /// <summary> Main brand color — fills the start of PrimaryButton gradients, active tab indicators, link text, progress bars, and selected-item borders. </summary>
+        /// <summary>Primary brand fill color for active controls, indicators, and focus rings.</summary>
         public required Color Primary { get; init; }
 
-        /// <summary> Lighter Primary — second stop in the active-tab gradient and decorative highlight tints. </summary>
+        /// <summary>Brighter primary stop used for highlights and dark-surface links.</summary>
         public required Color PrimaryLight { get; init; }
 
-        /// <summary> Darker Primary — second stop in the page background gradient and deep card tints. </summary>
+        /// <summary>Deep primary stop used for gradient endpoints and active fills.</summary>
         public required Color PrimaryDark { get; init; }
 
-        /// <summary> Secondary brand color — the warm coral paired with Primary in two-tone page and card gradients. </summary>
+        /// <summary>Secondary brand accent paired with <see cref="Primary"/>.</summary>
         public required Color Secondary { get; init; }
 
-        /// <summary> Darker Secondary — gradient companion to <see cref="Secondary"/>. </summary>
+        /// <summary>Darker companion color for <see cref="Secondary"/>.</summary>
         public required Color SecondaryDark { get; init; }
 
-        /// <summary> Warm amber accent — decorative highlights and IconButton gradient endpoints, and any "pop" highlight that must catch the eye. </summary>
+        /// <summary>High-visibility accent hue for emphasis badges and primary gradients.</summary>
         public required Color Accent { get; init; }
 
-        /// <summary> Darker Accent — gradient companion to <see cref="Accent"/>. </summary>
+        /// <summary>Darker companion color for <see cref="Accent"/>.</summary>
         public required Color AccentDark { get; init; }
 
-        // Text colors — applied on top of the regular background (glass / aurora).
-
-        /// <summary> Default body text — paragraph copy, card titles, list item labels. Sits on top of glass surfaces and the aurora backdrop. </summary>
+        /// <summary>Primary body text color over regular surfaces.</summary>
         public required Color TextPrimary { get; init; }
 
-        /// <summary> Subdued text — captions, helper lines under inputs, secondary chip labels, "X minutes ago" timestamps. </summary>
+        /// <summary>Secondary text color for captions, metadata, and subtitles.</summary>
         public required Color TextSecondary { get; init; }
 
-        /// <summary> Lowest-emphasis text — placeholders inside empty inputs, disabled labels, ghost copy that should barely register. </summary>
+        /// <summary>Muted text color for placeholders and low-emphasis labels.</summary>
         public required Color TextMuted { get; init; }
 
-        // Glass surfaces — frosted cards layered over the aurora backdrop.
-
-        /// <summary> Lightest glass tint — barely-visible film for subtle surface separation (input fields, low-emphasis chips). </summary>
+        /// <summary>Subtle opaque surface used for quiet rows, sidebars, and input wells.</summary>
         public required Color SurfaceSubtle { get; init; }
 
-        /// <summary> Standard glass tint — the default frosted-white fill of CoreCard / GlassCard surfaces. </summary>
+        /// <summary>Standard card and panel surface fill.</summary>
         public required Color SurfaceNormal { get; init; }
 
-        /// <summary> Heaviest glass tint — modal headers, sticky toolbars, surfaces that must stand out from regular cards. </summary>
+        /// <summary>Strong surface fill for headers, dialogs, and raised chrome.</summary>
         public required Color SurfaceStrong { get; init; }
 
-        /// <summary> Glass tint with a Primary-colored cast — applied to cards representing "current user" or "active selection". </summary>
+        /// <summary>Elevated opaque surface for floating panes and nested modal cards.</summary>
+        public Color? SurfaceElevated { get; init; }
+
+        /// <summary>Opaque code, terminal, and monospace diff canvas background.</summary>
+        public Color? SurfaceCode { get; init; }
+
+        /// <summary>Primary-tinted surface for selected items and active message accents.</summary>
         public required Color SurfaceTintPrimary { get; init; }
 
-        /// <summary> Glass tint with an Accent-colored cast — used on emphasized surfaces to thematically connect them to <see cref="Accent"/>. </summary>
+        /// <summary>Accent-tinted surface for highlighted callouts and thinking blocks.</summary>
         public required Color SurfaceTintAccent { get; init; }
 
-        /// <summary> Translucent dark film — modal backdrops dimming the page underneath, and shaded card insets. </summary>
+        /// <summary>Deep shaded opaque surface used for recessed chrome and secondary buttons.</summary>
         public required Color SurfaceDarken { get; init; }
 
-        // Glass borders — the highlights and shadows that give cards depth.
-
-        /// <summary> Upper highlight stroke of a glass card — mimics a window's reflective top edge under light. </summary>
+        /// <summary>Upper edge border highlight color.</summary>
         public required Color GlassBorderTop { get; init; }
 
-        /// <summary> Lower shadow stroke of a glass card — the dimmer bottom edge that anchors the card visually. </summary>
+        /// <summary>Lower edge border shadow color.</summary>
         public required Color GlassBorderBottom { get; init; }
 
-        /// <summary> Single average glass stroke — used where top/bottom asymmetry isn't worth the cost. </summary>
+        /// <summary>Standard 1 px border stroke color.</summary>
         public required Color GlassBorderDefault { get; init; }
 
-        // Opaque overlays — solid fills that fully cover what's beneath.
-
-        /// <summary> Solid fill of floating tooltip bubbles — opaque enough to keep tooltip text legible over any surface beneath. </summary>
+        /// <summary>Opaque fill for tooltips and anchored popovers.</summary>
         public required Color TooltipBackground { get; init; }
 
-
-        // Semantic status colors.
-
-        /// <summary> Positive-result green — successful operations and completion indicators. </summary>
+        /// <summary>Positive status color for success states and completed tools.</summary>
         public required Color Success { get; init; }
 
-        /// <summary> Darker Success — gradient endpoint for Success-themed buttons and chip backgrounds. </summary>
+        /// <summary>Darker companion color for <see cref="Success"/>.</summary>
         public required Color SuccessDark { get; init; }
 
-        /// <summary> Destructive / error red — DangerButton gradient start, validation error icons, failed operations. </summary>
+        /// <summary>Destructive and error status color.</summary>
         public required Color Error { get; init; }
 
-        /// <summary> Darker Error — gradient endpoint for DangerButton and error-state chip backgrounds. </summary>
+        /// <summary>Darker companion color for <see cref="Error"/>.</summary>
         public required Color ErrorDark { get; init; }
 
-        /// <summary> Caution amber — warning toasts, "are you sure?" prompts, attention prompts. </summary>
+        /// <summary>Caution and pending-approval amber status color.</summary>
         public required Color Warning { get; init; }
 
-// Composite assets — gradient lists and backdrop stops.
+        /// <summary>Background fill for added lines in unified diff viewers.</summary>
+        public Color? DiffAddedBackground { get; init; }
 
-        /// <summary> Optional named-surface gradient pairs for custom cards and palette tooling. </summary>
+        /// <summary>Foreground text color for added lines in unified diff viewers.</summary>
+        public Color? DiffAddedText { get; init; }
+
+        /// <summary>Background fill for removed lines in unified diff viewers.</summary>
+        public Color? DiffRemovedBackground { get; init; }
+
+        /// <summary>Foreground text color for removed lines in unified diff viewers.</summary>
+        public Color? DiffRemovedText { get; init; }
+
+        /// <summary>Background fill for hunk header lines in unified diff viewers.</summary>
+        public Color? DiffHunkBackground { get; init; }
+
+        /// <summary>Foreground text color for hunk header lines in unified diff viewers.</summary>
+        public Color? DiffHunkText { get; init; }
+
+        /// <summary>Optional override for inline hyperlink text drawn on regular surfaces.</summary>
+        public Color? TextLinkOverride { get; init; }
+
+        /// <summary>Optional override for text drawn on warning-filled surfaces.</summary>
+        public Color? TextOnWarningOverride { get; init; }
+
+        /// <summary>Optional named surface gradient pairs for themed panels.</summary>
         public (Color Start, Color End)[] SurfaceGradients { get; init; } = [];
 
-        /// <summary> Radial-gradient stops blurred under every glass surface to form the aurora backdrop. Position and Size use CSS background-position / background-size syntax. </summary>
+        /// <summary>Radial gradient stops rendered over the main window backdrop.</summary>
         public required AuroraStop[] AuroraStops { get; init; }
 
-        // Foreground text aliases.
-        // These describe text that sits on top of a saturated fill (button gradient, toast background,
-        // colored chip), as opposed to TextPrimary/Secondary/Muted which sit over the regular background.
-        // Mixing the two layers was the original Surface-as-text-color bug that made DangerButton's label
-        // bleed red.
+        /// <summary>Default foreground text color painted on saturated brand or status fills.</summary>
+        public Color TextOnFilledSurface { get; init; } = Colors.White;
 
-        /// <summary>
-        /// Canonical "on filled surface" text color — solid white, legible over Primary, Secondary, Accent, Error, Success, and Warning fills.
-        /// All <c>TextOn*</c> and <c>EmojiOn*</c> aliases resolve to this; override an individual channel only if a specific filled surface needs a non-white legend (e.g. a light-amber button needing dark text).
-        /// </summary>
-        public Color TextOnFilledSurface => Colors.White;
-
-        /// <summary> Text painted onto Primary / Secondary / Accent gradient buttons — PrimaryButton label, selected controls and active-tab labels. </summary>
+        /// <summary>Text color painted on primary and accent gradient fills.</summary>
         public Color TextOnAccent => TextOnFilledSurface;
 
-        /// <summary> Text painted onto Error / Danger gradient buttons (DangerButton "Delete Account") and error toasts. </summary>
+        /// <summary>Text color painted on error and danger fills.</summary>
         public Color TextOnDanger => TextOnFilledSurface;
 
-        /// <summary> Text painted onto Success gradient buttons and success toasts. </summary>
+        /// <summary>Text color painted on success fills.</summary>
         public Color TextOnSuccess => TextOnFilledSurface;
 
-        /// <summary> Text painted onto Warning-filled buttons or alert banners. </summary>
-        public Color TextOnWarning => TextOnFilledSurface;
+        /// <summary>Text color painted on warning fills.</summary>
+        public Color TextOnWarning => TextOnWarningOverride ?? TextOnFilledSurface;
 
-        /// <summary> Clickable inline-link color drawn over the regular background (not on a filled surface) — e.g. "Forgot password?". </summary>
-        public Color TextLink => Primary;
+        /// <summary>Clickable inline-link color drawn on regular surfaces.</summary>
+        public Color TextLink => TextLinkOverride ?? Primary;
 
-        /// <summary> Inline error-message text drawn over the regular background — form validation hints, "this field is required" lines. For text on a red fill use <see cref="TextOnDanger"/>. </summary>
+        /// <summary>Inline error message text color on regular surfaces.</summary>
         public Color TextDanger => Error;
 
-        /// <summary> Inline success-message text drawn over the regular background — "Saved", "Synced", "Up to date". </summary>
+        /// <summary>Inline success message text color on regular surfaces.</summary>
         public Color TextSuccess => Success;
 
-        /// <summary> Inline warning-message text drawn over the regular background. </summary>
+        /// <summary>Inline warning message text color on regular surfaces.</summary>
         public Color TextWarning => Warning;
 
-        // Foreground emoji / monochrome glyph aliases.
-        // Native color emoji ignore CSS color, but monochrome font-icon variants (Segoe UI Emoji on
-        // Windows, masked emoji on iOS) and decorative spans we tint manually do honor it. These exist
-        // for those cases — and so emoji usage reads with clear intent at the call site.
-
-        /// <summary> Emoji painted on a Primary / Secondary / Accent fill — mirrors <see cref="TextOnAccent"/>. </summary>
+        /// <summary>Emoji tint matching <see cref="TextOnAccent"/>.</summary>
         public Color EmojiOnAccent => TextOnAccent;
 
-        /// <summary> Emoji painted on a Danger / Error fill — mirrors <see cref="TextOnDanger"/>. </summary>
+        /// <summary>Emoji tint matching <see cref="TextOnDanger"/>.</summary>
         public Color EmojiOnDanger => TextOnDanger;
 
-        /// <summary> Emoji painted on a Success fill — mirrors <see cref="TextOnSuccess"/>. </summary>
+        /// <summary>Emoji tint matching <see cref="TextOnSuccess"/>.</summary>
         public Color EmojiOnSuccess => TextOnSuccess;
 
-        /// <summary> Emoji painted on a Warning fill — mirrors <see cref="TextOnWarning"/>. </summary>
+        /// <summary>Emoji tint matching <see cref="TextOnWarning"/>.</summary>
         public Color EmojiOnWarning => TextOnWarning;
 
-        /// <summary> Decorative emoji tinted with Accent — decorative highlights. </summary>
+        /// <summary>Decorative emoji tinted with <see cref="Accent"/>.</summary>
         public Color EmojiAccent => Accent;
 
-        /// <summary> Decorative emoji tinted with Primary — navigation and decorative glyphs. </summary>
+        /// <summary>Decorative emoji tinted with <see cref="Primary"/>.</summary>
         public Color EmojiPrimary => Primary;
 
-        /// <summary> Decorative emoji tinted with Warning. </summary>
+        /// <summary>Decorative emoji tinted with <see cref="Warning"/>.</summary>
         public Color EmojiWarning => Warning;
 
-        /// <summary> Decorative emoji tinted with Success — checkmarks, completion ticks. </summary>
+        /// <summary>Decorative emoji tinted with <see cref="Success"/>.</summary>
         public Color EmojiSuccess => Success;
 
-        /// <summary> Decorative emoji tinted with Error — delete icons, alert glyphs. </summary>
+        /// <summary>Decorative emoji tinted with <see cref="Error"/>.</summary>
         public Color EmojiDanger => Error;
 
-        // Convenience aliases (kept for back-compat with earlier token names).
-
-/// <summary> Aliased to <see cref="SurfaceNormal"/> — use this ONLY for glass-card backgrounds. For text on filled surfaces use <see cref="TextOnFilledSurface"/> (or one of the <c>TextOn*</c> aliases). </summary>
+        /// <summary>Alias for <see cref="SurfaceNormal"/>.</summary>
         public Color Surface => SurfaceNormal;
 
-        /// <summary> Aliased to <see cref="SurfaceDarken"/> for back-compat with the original SurfaceDark token. </summary>
+        /// <summary>Alias for <see cref="SurfaceDarken"/>.</summary>
         public Color SurfaceDark => SurfaceDarken;
 
-        /// <summary> Aliased to <see cref="BackgroundDeep"/> for back-compat with the original Background token. </summary>
+        /// <summary>Alias for <see cref="BackgroundDeep"/>.</summary>
         public Color Background => BackgroundDeep;
     }
 
-    /// <summary> Single radial-gradient stop that paints part of the aurora backdrop. </summary>
+    /// <summary>Single radial-gradient stop painted over the main window backdrop.</summary>
+    /// <param name="Color">Tint color of the radial bloom.</param>
+    /// <param name="Position">CSS background-position expression.</param>
+    /// <param name="Size">CSS ellipse size expression.</param>
     public sealed record AuroraStop(Color Color, string Position, string Size);
 }

@@ -1,0 +1,201 @@
+@using MyCoolHarness.MainProject.Services.Transcript
+@inherits HarnessComponentBase
+<PrivacyAndVaultTabCss />
+
+@{
+    SessionEncryptionMode activeMode = SessionCryptoService.Shared.ActiveMode;
+    bool vaultUnlocked = SessionCryptoService.Shared.IsPasswordVaultUnlocked;
+}
+
+<div class="hm-shell privacy-tab-root">
+    <div class="hm-scroll">
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="privacy-card-stack">
+                <div class="hm-row-between">
+                    <h4 class="hm-section-title">@Strings.SettingsEncryptionMode</h4>
+                    <div class="hm-row">
+                        <CoreChip Text="@(activeMode == SessionEncryptionMode.UserPassword ? Strings.EncryptionModePassword : Strings.EncryptionModeDpapi)"
+                                  Background="@AppColors.SurfaceTintPrimary"
+                                  TextColor="@AppColors.TextPrimary"
+                                  PaddingX="8"
+                                  PaddingY="3"
+                                  FontSize="@AppMeasures.Font.XSmall" />
+                        <CoreChip Text="@(vaultUnlocked ? Strings.SidebarVaultUnlocked : Strings.SidebarVaultLocked)"
+                                  Background="@(vaultUnlocked ? AppColors.SuccessDark : AppColors.SurfaceStrong)"
+                                  TextColor="@(vaultUnlocked ? AppColors.TextOnSuccess : AppColors.TextSecondary)"
+                                  PaddingX="8"
+                                  PaddingY="3"
+                                  FontSize="@AppMeasures.Font.XSmall" />
+                    </div>
+                </div>
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsEncryptionMode</span>
+                    <CoreSelect Value="@activeMode.ToString()"
+                                ValueChanged="HandleEncryptionModeSelectionAsync"
+                                Disabled="@_isMigrating">
+                        <option value="@SessionEncryptionMode.WindowsDpapi">@Strings.EncryptionModeDpapi</option>
+                        <option value="@SessionEncryptionMode.UserPassword">@Strings.EncryptionModePassword</option>
+                    </CoreSelect>
+                </div>
+
+                <div class="hm-row">
+                    <PrimaryButton OnClick="@(() => OpenVaultModal(0))">@Strings.SettingsOpenVaultModal</PrimaryButton>
+                    @if (vaultUnlocked)
+                    {
+                        <DangerButton OnClick="HandleLockVault">@Strings.VaultLockButton</DangerButton>
+                    }
+                    @if (_isMigrating)
+                    {
+                        <CoreSpinner SizePx="20" BorderWidthPx="2" />
+                    }
+                </div>
+
+                <div class="privacy-note">@Strings.SettingsEphemeralNote</div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="privacy-card-stack">
+                <h4 class="hm-section-title">@Strings.ToolManagerTitle</h4>
+                <CoreSwitch Checked="@Settings.AutoExecuteTools.Value"
+                            CheckedChanged="@(v => SaveBool(Settings.AutoExecuteTools, v))"
+                            Label="@Strings.ToolManagerAutoExecute"
+                            Description="@Strings.ToolManagerAutoExecuteDesc" />
+
+                <CoreSwitch Checked="@Settings.EnableLogging.Value"
+                            CheckedChanged="@(v => SaveBool(Settings.EnableLogging, v))"
+                            Label="@Strings.SettingsEnableLogging" />
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="privacy-card-stack">
+                <h4 class="hm-section-title">@Strings.TabSettingsPrivacyVault</h4>
+                <div class="hm-grid-2">
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsMaxContextTokens</span>
+                        <CoreInput Type="number" min="1024" step="1024" @bind-Value="_maxContextText" />
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsCompactionRatio</span>
+                        <CoreInput Type="number" min="0.1" max="1" step="0.02" @bind-Value="_compactionRatioText" />
+                    </div>
+                </div>
+                <div class="hm-row">
+                    <PrimaryButton OnClick="HandleSaveCompaction">@Strings.ButtonSave</PrimaryButton>
+                </div>
+            </div>
+        </CoreCard>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+        }
+    </div>
+</div>
+
+@code {
+    string _maxContextText = string.Empty;
+    string _compactionRatioText = string.Empty;
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+    bool _isMigrating;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _maxContextText = Settings.MaxContextTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _compactionRatioText = Settings.CompactionTriggerRatio.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    static void OpenVaultModal(int subTab) =>
+        WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, subTab);
+
+    static void SaveBool(Setting<bool> setting, bool value)
+    {
+        setting.Value = value;
+        ApplicationServices.SaveSettings();
+    }
+
+    void HandleLockVault()
+    {
+        SessionCryptoService.Shared.LockVault();
+        HarnessWorkspaceStore.Shared.RefreshCatalogs();
+        SetStatus(Strings.VaultLockedNotice, isError: false);
+    }
+
+    async Task HandleEncryptionModeSelectionAsync(string? value)
+    {
+        if (!Enum.TryParse(value, ignoreCase: true, out SessionEncryptionMode targetMode))
+        {
+            return;
+        }
+
+        if (targetMode == SessionCryptoService.Shared.ActiveMode)
+        {
+            return;
+        }
+
+        if (targetMode == SessionEncryptionMode.UserPassword)
+        {
+            OpenVaultModal(1);
+            return;
+        }
+
+        _isMigrating = true;
+        try
+        {
+            int count = await TranscriptStore.Shared.MigrateEncryptionMode(SessionEncryptionMode.WindowsDpapi);
+            HarnessWorkspaceStore.Shared.RefreshCatalogs();
+            SetStatus(string.Format(Strings.VaultMigratedNotice, count, Strings.EncryptionModeDpapi), isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(ex.Message, isError: true);
+        }
+        finally
+        {
+            _isMigrating = false;
+        }
+    }
+
+    void HandleSaveCompaction()
+    {
+        if (!ModalPipeHelpers.TryParseIntInRange(_maxContextText, 1024, 10_000_000, out int maxTokens))
+        {
+            SetStatus(Strings.ValidationMaxContextMin, isError: true);
+            return;
+        }
+
+        if (!ModalPipeHelpers.TryParseDoubleFlexible(_compactionRatioText, out double ratio) || ratio <= 0.0 || ratio > 1.0)
+        {
+            SetStatus(Strings.ValidationCompactionRatioRange, isError: true);
+            return;
+        }
+
+        Settings.MaxContextTokens.Value = maxTokens;
+        Settings.CompactionTriggerRatio.Value = ratio;
+        var saved = ApplicationServices.SaveSettings();
+        SetStatus(saved.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, saved.Error?.Message), !saved.Succeeded);
+    }
+
+    void SetStatus(string message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
+    }
+}

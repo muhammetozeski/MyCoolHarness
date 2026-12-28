@@ -1,0 +1,102 @@
+@{
+    string trackOff = AppColors.Control.ToRgbaHex(true);
+    string trackOn = AppColors.Primary.ToRgbaHex(true);
+    string trackDisabled = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string borderOff = AppColors.ControlBorder.ToRgbaHex(true);
+    string borderOn = AppColors.PrimaryLight.ToRgbaHex(true);
+    string thumbOff = AppColors.TextMuted.ToRgbaHex(true);
+    string thumbOn = AppColors.TextOnAccent.ToRgbaHex(true);
+    string focus = AppColors.PrimaryLight.ToRgbaHex(true);
+    string labelColor = AppColors.TextPrimary.ToRgbaHex(true);
+    string descColor = AppColors.TextSecondary.ToRgbaHex(true);
+    string disabledText = AppColors.TextMuted.ToRgbaHex(true);
+}
+
+<style>
+    .core-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px10)px;
+        padding: @(AppMeasures.Space.Px4)px;
+        border: none;
+        background: transparent;
+        color: @labelColor;
+        font-family: @AppMeasures.Font.SystemStack;
+        text-align: start;
+        cursor: pointer;
+        box-sizing: border-box;
+    }
+
+    .core-switch:focus-visible {
+        outline: @(AppMeasures.Border.Medium)px solid @focus;
+        outline-offset: 2px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+    }
+
+    .core-switch.is-disabled {
+        cursor: not-allowed;
+    }
+
+    .core-switch-track {
+        position: relative;
+        width: 38px;
+        height: 22px;
+        flex-shrink: 0;
+        border-radius: @(AppMeasures.Radius.Pill)px;
+        background: @trackOff;
+        border: @(AppMeasures.Border.Thin)px solid @borderOff;
+        box-sizing: border-box;
+        transition: background-color @(AppMeasures.Duration.Instant)s ease, border-color @(AppMeasures.Duration.Instant)s ease;
+    }
+
+    .core-switch.is-checked .core-switch-track {
+        background: @trackOn;
+        border-color: @borderOn;
+    }
+
+    .core-switch.is-disabled .core-switch-track {
+        background: @trackDisabled;
+        border-color: @borderOff;
+    }
+
+    .core-switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: @(AppMeasures.Radius.Circular)%;
+        background: @thumbOff;
+        transition: transform @(AppMeasures.Duration.Instant)s ease, background-color @(AppMeasures.Duration.Instant)s ease;
+    }
+
+    .core-switch.is-checked .core-switch-thumb {
+        transform: translateX(16px);
+        background: @thumbOn;
+    }
+
+    .core-switch-copy {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px2)px;
+        min-width: 0;
+    }
+
+    .core-switch-label {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Semibold;
+        color: @labelColor;
+        line-height: @AppMeasures.LineHeight.Snug;
+    }
+
+    .core-switch-desc {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @descColor;
+        line-height: @AppMeasures.LineHeight.Snug;
+    }
+
+    .core-switch.is-disabled .core-switch-label,
+    .core-switch.is-disabled .core-switch-desc {
+        color: @disabledText;
+    }
+</style>

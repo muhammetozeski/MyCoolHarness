@@ -1,67 +1,85 @@
+@namespace MyCoolHarness.MainProject.UI.Layout
 @inherits LayoutComponentBase
 @inject NavigationManager NavManager
 @implements IDisposable
+
 <CascadingValue Value="ThemeManager.Current">
-<CascadingValue Value="PopupContext" IsFixed="true">
-<PopupViewport />
-<MainLayoutCss />
-<MyCoolHarness.MainProject.UI.Layout.Architecture.PageBaseCss />
+    <CascadingValue Value="PopupContext" IsFixed="true">
+        <CascadingValue Value="this" IsFixed="true">
+            <PopupViewport />
+            <MainLayoutCss />
+            <PageBaseCss />
 
-<div class="app-page @(_showBottomNav ? "has-bottom-nav" : "")" @onpointerdown="PointerDown" @onkeydown="Keyboard" @onscroll="PopupContext.DismissTooltip">
-    <main>
-        <article class="content">
-            @Body
-        </article>
-    </main>
-
-    @if (_showBottomNav)
-    {
-        <AppBottomNav />
-    }
-</div>
-
-
-</CascadingValue>
+            <DesktopWindow IsMainWindow="true"
+                           ShowHeader="false"
+                           IsResizable="true"
+                           InitialWidth="1280"
+                           InitialHeight="800"
+                           IsMaximized="@_isWindowMaximized"
+                           IsMaximizedChanged="HandleWindowMaximizedChanged"
+                           CustomClass="studio-main-window"
+                           BodyClass="studio-main-body">
+                <div class="app-page"
+                     @onpointerdown="PointerDown"
+                     @onkeydown="Keyboard"
+                     @onscroll="PopupContext.DismissTooltip">
+                    <main class="studio-main-content">
+                        <article class="content">
+                            @Body
+                        </article>
+                    </main>
+                </div>
+            </DesktopWindow>
+        </CascadingValue>
+    </CascadingValue>
 </CascadingValue>
 
 @code {
-    readonly PopupScope PopupContext=new();
-    void PointerDown(){PopupContext.KeyboardNavigation=false;PopupContext.DismissTooltip();}
-    void Keyboard(KeyboardEventArgs args){PopupContext.KeyboardNavigation=args.Key=="Tab";PopupContext.DismissTooltip();}
+    readonly PopupScope PopupContext = new();
+    bool _isWindowMaximized = true;
 
-    private bool _showBottomNav = false;
+    /// <summary>Gets whether the main studio desktop window is currently maximized inside the viewport stage.</summary>
+    public bool IsMainWindowMaximized => _isWindowMaximized;
 
-    protected override void OnInitialized()
+    /// <summary>Toggles the main studio window between maximized and restored floating bounds.</summary>
+    public void ToggleMainWindowMaximize()
     {
-        
-        NavManager.LocationChanged += HandleLocationChanged;
-        Events.MainEvents.OnDataChanged += HandleDataChanged;
-        EvaluateBottomNavVisibility(NavManager.Uri);
-    }
-
-    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
-    {
-        
-        EvaluateBottomNavVisibility(e.Location);
+        _isWindowMaximized = !_isWindowMaximized;
         StateHasChanged();
     }
 
-    private void HandleDataChanged(string eventName, object? data)
+    protected override void OnInitialized()
     {
-        if (eventName == "OnThemeChanged")
-        {
-            InvokeAsync(StateHasChanged);
-        }
+        Events.MainEvents.OnDataChanged += HandleDataChanged;
     }
 
-    private void EvaluateBottomNavVisibility(string uri)
+    void PointerDown()
     {
-        _showBottomNav = UiConstants.Navigation.ShowBottomNavigation;
+        PopupContext.KeyboardNavigation = false;
+        PopupContext.DismissTooltip();
+    }
+
+    void Keyboard(KeyboardEventArgs args)
+    {
+        PopupContext.KeyboardNavigation = string.Equals(args.Key, "Tab", StringComparison.Ordinal);
+        PopupContext.DismissTooltip();
+    }
+
+    void HandleWindowMaximizedChanged(bool maximized)
+    {
+        _isWindowMaximized = maximized;
+    }
+
+    void HandleDataChanged(string eventName, object? data)
+    {
+        if (string.Equals(eventName, "OnThemeChanged", StringComparison.Ordinal))
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
     }
 
     public void Dispose()
     {
-        NavManager.LocationChanged -= HandleLocationChanged;
         Events.MainEvents.OnDataChanged -= HandleDataChanged;
     }
 }

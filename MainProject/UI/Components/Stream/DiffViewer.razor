@@ -1,0 +1,246 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@using MyCoolHarness.MainProject.Services.Platform
+
+<DiffViewerCss />
+
+<section class="diff-viewer">
+    <header class="diff-header">
+        <div class="diff-header-left">
+            <span class="diff-title">@HeaderTitle</span>
+            @if (!_isBinary && (_addedCount > 0 || _removedCount > 0))
+            {
+                <CoreChip Text="@string.Format(Strings.DiffAddedCount, _addedCount)"
+                          Background="@AppColors.DiffAddedBackground"
+                          TextColor="@AppColors.DiffAddedText"
+                          PaddingX="@AppMeasures.Space.Px6"
+                          PaddingY="@AppMeasures.Space.Px2"
+                          FontSize="@AppMeasures.Font.XSmall" />
+                <CoreChip Text="@string.Format(Strings.DiffRemovedCount, _removedCount)"
+                          Background="@AppColors.DiffRemovedBackground"
+                          TextColor="@AppColors.DiffRemovedText"
+                          PaddingX="@AppMeasures.Space.Px6"
+                          PaddingY="@AppMeasures.Space.Px2"
+                          FontSize="@AppMeasures.Font.XSmall" />
+            }
+        </div>
+        @if (!_isBinary && _lines.Count > 0)
+        {
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="diff-copy-btn"
+                        OnClick="CopyDiffAsync">
+                @(_copied ? Strings.LabelCopied : Strings.DiffCopy)
+            </CoreButton>
+        }
+    </header>
+
+    @if (_isBinary)
+    {
+        <div class="diff-empty">@Strings.DiffBinarySkipped</div>
+    }
+    else if (_lines.Count == 0)
+    {
+        <div class="diff-empty">@Strings.DiffNoChanges</div>
+    }
+    else
+    {
+        <div class="diff-canvas">
+            @foreach (DiffLine line in _lines)
+            {
+                <div class="diff-row @GetRowClass(line.Kind)">
+                    <span class="diff-ln">@(line.OldLineNumber?.ToString() ?? "")</span>
+                    <span class="diff-ln">@(line.NewLineNumber?.ToString() ?? "")</span>
+                    <span class="diff-sigil">@GetSigil(line.Kind)</span>
+                    <span class="diff-text">@line.Text</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    const int MaxLcsCells = 250_000;
+
+    enum DiffLineKind { Context, Added, Removed, Hunk }
+
+    sealed record DiffLine(DiffLineKind Kind, int? OldLineNumber, int? NewLineNumber, string Text);
+
+    /// <summary>Gets or sets file text captured before the edit.</summary>
+    [Parameter] public string? BeforeText { get; set; }
+
+    /// <summary>Gets or sets file text captured after the edit.</summary>
+    [Parameter] public string? AfterText { get; set; }
+
+    /// <summary>Gets or sets the optional file path shown in the diff header.</summary>
+    [Parameter] public string? FilePath { get; set; }
+
+    string? _lastBefore;
+    string? _lastAfter;
+    IReadOnlyList<DiffLine> _lines = [];
+    int _addedCount;
+    int _removedCount;
+    bool _isBinary;
+    bool _copied;
+
+    string HeaderTitle => string.IsNullOrWhiteSpace(FilePath)
+        ? Strings.DiffTitle
+        : $"{Strings.DiffTitle} · {Path.GetFileName(FilePath)}";
+
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(_lastBefore, BeforeText, StringComparison.Ordinal) &&
+            string.Equals(_lastAfter, AfterText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastBefore = BeforeText;
+        _lastAfter = AfterText;
+        RebuildDiff();
+    }
+
+    void RebuildDiff()
+    {
+        string before = BeforeText ?? string.Empty;
+        string after = AfterText ?? string.Empty;
+        if (before.Contains('\0') || after.Contains('\0'))
+        {
+            _isBinary = true;
+            _lines = [];
+            _addedCount = 0;
+            _removedCount = 0;
+            return;
+        }
+
+        _isBinary = false;
+        if (string.Equals(before, after, StringComparison.Ordinal))
+        {
+            _lines = [];
+            _addedCount = 0;
+            _removedCount = 0;
+            return;
+        }
+
+        string[] oldLines = SplitLines(before);
+        string[] newLines = SplitLines(after);
+        List<DiffLine> result = (long)oldLines.Length * newLines.Length <= MaxLcsCells
+            ? BuildLcsDiff(oldLines, newLines)
+            : BuildPrefixSuffixDiff(oldLines, newLines);
+
+        _lines = result;
+        _addedCount = result.Count(static l => l.Kind == DiffLineKind.Added);
+        _removedCount = result.Count(static l => l.Kind == DiffLineKind.Removed);
+    }
+
+    static string[] SplitLines(string text) =>
+        text.Length == 0 ? [] : text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+    static List<DiffLine> BuildLcsDiff(string[] oldLines, string[] newLines)
+    {
+        int m = oldLines.Length;
+        int n = newLines.Length;
+        int[,] table = new int[m + 1, n + 1];
+
+        for (int i = m - 1; i >= 0; i--)
+        {
+            for (int j = n - 1; j >= 0; j--)
+            {
+                table[i, j] = string.Equals(oldLines[i], newLines[j], StringComparison.Ordinal)
+                    ? table[i + 1, j + 1] + 1
+                    : Math.Max(table[i + 1, j], table[i, j + 1]);
+            }
+        }
+
+        List<DiffLine> diff = [];
+        int x = 0;
+        int y = 0;
+        while (x < m && y < n)
+        {
+            if (string.Equals(oldLines[x], newLines[y], StringComparison.Ordinal))
+            {
+                diff.Add(new DiffLine(DiffLineKind.Context, x + 1, y + 1, oldLines[x]));
+                x++;
+                y++;
+            }
+            else if (table[x + 1, y] >= table[x, y + 1])
+            {
+                diff.Add(new DiffLine(DiffLineKind.Removed, x + 1, null, oldLines[x]));
+                x++;
+            }
+            else
+            {
+                diff.Add(new DiffLine(DiffLineKind.Added, null, y + 1, newLines[y]));
+                y++;
+            }
+        }
+
+        while (x < m)
+        {
+            diff.Add(new DiffLine(DiffLineKind.Removed, x + 1, null, oldLines[x++]));
+        }
+
+        while (y < n)
+        {
+            diff.Add(new DiffLine(DiffLineKind.Added, null, y + 1, newLines[y++]));
+        }
+
+        return diff;
+    }
+
+    static List<DiffLine> BuildPrefixSuffixDiff(string[] oldLines, string[] newLines)
+    {
+        int prefix = 0;
+        while (prefix < oldLines.Length && prefix < newLines.Length &&
+               string.Equals(oldLines[prefix], newLines[prefix], StringComparison.Ordinal))
+        {
+            prefix++;
+        }
+
+        int oldEnd = oldLines.Length - 1;
+        int newEnd = newLines.Length - 1;
+        while (oldEnd >= prefix && newEnd >= prefix &&
+               string.Equals(oldLines[oldEnd], newLines[newEnd], StringComparison.Ordinal))
+        {
+            oldEnd--;
+            newEnd--;
+        }
+
+        List<DiffLine> diff = [new DiffLine(DiffLineKind.Hunk, null, null, $"@@ -{prefix + 1},{oldEnd - prefix + 1} +{prefix + 1},{newEnd - prefix + 1} @@")];
+        for (int i = prefix; i <= oldEnd; i++)
+        {
+            diff.Add(new DiffLine(DiffLineKind.Removed, i + 1, null, oldLines[i]));
+        }
+
+        for (int j = prefix; j <= newEnd; j++)
+        {
+            diff.Add(new DiffLine(DiffLineKind.Added, null, j + 1, newLines[j]));
+        }
+
+        return diff;
+    }
+
+    static string GetRowClass(DiffLineKind kind) => kind switch
+    {
+        DiffLineKind.Added => "is-added",
+        DiffLineKind.Removed => "is-removed",
+        DiffLineKind.Hunk => "is-hunk",
+        _ => "is-context"
+    };
+
+    static string GetSigil(DiffLineKind kind) => kind switch
+    {
+        DiffLineKind.Added => "+",
+        DiffLineKind.Removed => "-",
+        DiffLineKind.Hunk => "@",
+        _ => " "
+    };
+
+    async Task CopyDiffAsync()
+    {
+        string raw = string.Join('\n', _lines.Select(static line => $"{GetSigil(line.Kind)} {line.Text}"));
+        await DesktopWindowBridge.WriteClipboardTextAsync(raw);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        _copied = false;
+    }
+}

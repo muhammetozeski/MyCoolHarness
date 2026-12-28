@@ -11,6 +11,7 @@ namespace MyCoolHarness.MainProject.Services.Providers;
 /// </summary>
 public static class GeminiPayloadCompiler
 {
+    const bool IsLogEnabled = true;
     const int DefaultContextWindowTokens = 1_048_576;
     const int Gemini4MaxOutputTokens = 1_048_576;
     const int Gemini3MaxOutputTokens = 65_536;
@@ -37,56 +38,44 @@ public static class GeminiPayloadCompiler
     /// <returns>JSON object suitable for placement inside the request <c>tools</c> array.</returns>
     public static JsonObject BuildToolsDeclaration(IReadOnlyList<ToolDefinition> tools)
     {
+        ArgumentNullException.ThrowIfNull(tools);
         JsonArray declarations = [];
         foreach (ToolDefinition tool in tools)
         {
+            ArgumentNullException.ThrowIfNull(tool);
             JsonObject properties = [];
             JsonArray required = [];
-            foreach (ToolParameterSchema param in tool.Parameters)
+            IReadOnlyList<ToolParameterSchema> toolParameters = tool.Parameters ?? [];
+            foreach (ToolParameterSchema param in toolParameters)
             {
+                if (param is null || string.IsNullOrWhiteSpace(param.Name)) continue;
                 JsonObject propertyNode = new()
                 {
                     ["type"] = NormalizeSchemaType(param.JsonType),
-                    ["description"] = param.Description
+                    ["description"] = param.Description ?? string.Empty
                 };
 
                 if (string.Equals(param.JsonType, "array", StringComparison.OrdinalIgnoreCase))
-                {
                     propertyNode["items"] = new JsonObject { ["type"] = NormalizeSchemaType(param.ArrayItemType ?? "string") };
-                }
 
                 if (param.EnumValues is { Count: > 0 })
                 {
                     JsonArray enumArray = [];
-                    foreach (string value in param.EnumValues)
-                    {
-                        enumArray.Add(value);
-                    }
-
+                    foreach (string value in param.EnumValues) enumArray.Add(value);
                     propertyNode["enum"] = enumArray;
                 }
 
                 properties[param.Name] = propertyNode;
-                if (param.IsRequired)
-                {
-                    required.Add(param.Name);
-                }
+                if (param.IsRequired) required.Add(param.Name);
             }
 
-            JsonObject parameters = new()
-            {
-                ["type"] = "object",
-                ["properties"] = properties
-            };
-            if (required.Count > 0)
-            {
-                parameters["required"] = required;
-            }
+            JsonObject parameters = new() { ["type"] = "object", ["properties"] = properties };
+            if (required.Count > 0) parameters["required"] = required;
 
             declarations.Add(new JsonObject
             {
                 ["name"] = tool.Name,
-                ["description"] = tool.Description,
+                ["description"] = tool.Description ?? string.Empty,
                 ["parameters"] = parameters
             });
         }
@@ -94,13 +83,13 @@ public static class GeminiPayloadCompiler
         return new JsonObject { ["functionDeclarations"] = declarations };
     }
 
-    /// <summary>Compiles a full <c>generateContent</c> JSON request payload, failing explicitly if any attachment cannot be read as Base64.</summary>
+    /// <summary>Compiles a full <c>generateContent</c> JSON request payload, failing explicitly if inputs, tool arguments, tool names, or attachments are invalid.</summary>
     /// <param name="request">Turn request containing transcript messages, system prompt, tools, and generation parameters.</param>
     /// <param name="attachmentReader">Optional delegate supplying Base64 bytes and MIME type for each attachment; defaults to <see cref="SessionAttachmentService.Shared"/>.</param>
     /// <param name="payload">Compiled JSON object when compilation succeeds; otherwise null.</param>
     /// <param name="errorCode">Structured error code when compilation fails.</param>
     /// <param name="errorMessage">Human-readable failure detail when compilation fails.</param>
-    /// <returns>True when compilation succeeded; false when an attachment payload could not be read.</returns>
+    /// <returns>True when compilation succeeded; false when payload compilation failed.</returns>
     public static bool TryBuildGenerateContentPayload(
         ProviderTurnRequest request,
         Func<AttachmentItem, (bool Ok, string Base64, string MimeType)>? attachmentReader,
@@ -109,14 +98,20 @@ public static class GeminiPayloadCompiler
         out string errorMessage)
     {
         ArgumentNullException.ThrowIfNull(request);
-        Func<AttachmentItem, (bool Ok, string Base64, string MimeType)> readAttachment = attachmentReader ?? ReadAttachmentFromService;
-
         payload = null;
         errorCode = ProviderErrorCode.None;
         errorMessage = string.Empty;
 
+        if (request.Session is null)
+        {
+            errorCode = ProviderErrorCode.ProtocolError;
+            errorMessage = "Turn request session is null.";
+            return false;
+        }
+
+        Func<AttachmentItem, (bool Ok, string Base64, string MimeType)> readAttachment = attachmentReader ?? ReadAttachmentFromService;
         JsonArray contents = [];
-        List<ChatMessage> messages = request.Session.Messages;
+        List<ChatMessage> messages = request.Session.Messages ?? [];
         int index = 0;
         while (index < messages.Count)
         {
@@ -125,10 +120,7 @@ public static class GeminiPayloadCompiler
             {
                 case ChatRole.System:
                     if (!string.IsNullOrWhiteSpace(message.Content))
-                    {
                         contents.Add(CreateTextContent("user", $"[Conversation Summary]\n{message.Content.Trim()}"));
-                    }
-
                     index++;
                     break;
                 case ChatRole.User:
@@ -138,34 +130,21 @@ public static class GeminiPayloadCompiler
                         return false;
                     }
 
-                    if (userNode is not null)
-                    {
-                        contents.Add(userNode);
-                    }
-
+                    if (userNode is not null) contents.Add(userNode);
                     index++;
                     break;
                 case ChatRole.Assistant:
-                    JsonObject? modelNode = BuildModelContent(message);
-                    if (modelNode is not null)
-                    {
-                        contents.Add(modelNode);
-                    }
+                    if (!TryBuildModelContent(message, out JsonObject? modelNode, out errorCode, out errorMessage))
+                        return false;
 
+                    if (modelNode is not null) contents.Add(modelNode);
                     index++;
                     break;
                 case ChatRole.Tool:
-                    if (!TryBuildToolResponseGroup(messages, ref index, readAttachment, out JsonObject? toolNode, out errorMessage))
-                    {
-                        errorCode = ProviderErrorCode.AttachmentUploadFailed;
+                    if (!TryBuildToolResponseGroup(messages, ref index, readAttachment, out JsonObject? toolNode, out errorCode, out errorMessage))
                         return false;
-                    }
 
-                    if (toolNode is not null)
-                    {
-                        contents.Add(toolNode);
-                    }
-
+                    if (toolNode is not null) contents.Add(toolNode);
                     break;
                 default:
                     index++;
@@ -173,21 +152,12 @@ public static class GeminiPayloadCompiler
             }
         }
 
-        JsonObject root = new()
-        {
-            ["contents"] = contents,
-            ["generationConfig"] = BuildGenerationConfig(request)
-        };
-
+        JsonObject root = new() { ["contents"] = contents, ["generationConfig"] = BuildGenerationConfig(request) };
         if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
-        {
             root["systemInstruction"] = CreateTextContent("user", request.SystemPrompt.Trim());
-        }
 
-        if (request.Tools.Count > 0)
-        {
-            root["tools"] = new JsonArray { BuildToolsDeclaration(request.Tools) };
-        }
+        IReadOnlyList<ToolDefinition> tools = request.Tools ?? [];
+        if (tools.Count > 0) root["tools"] = new JsonArray { BuildToolsDeclaration(tools) };
 
         payload = root;
         return true;
@@ -204,58 +174,56 @@ public static class GeminiPayloadCompiler
         JsonArray parts = [];
 
         if (!string.IsNullOrEmpty(message.Content))
-        {
             parts.Add(new JsonObject { ["text"] = message.Content });
-        }
 
         if (!TryAppendAttachmentParts(parts, message.Attachments, readAttachment, out errorMessage))
-        {
             return false;
-        }
 
-        if (parts.Count == 0)
-        {
-            return true;
-        }
-
-        contentNode = new JsonObject
-        {
-            ["role"] = "user",
-            ["parts"] = parts
-        };
+        if (parts.Count == 0) return true;
+        contentNode = new JsonObject { ["role"] = "user", ["parts"] = parts };
         return true;
     }
 
-    static JsonObject? BuildModelContent(ChatMessage message)
+    static bool TryBuildModelContent(
+        ChatMessage message,
+        out JsonObject? contentNode,
+        out ProviderErrorCode errorCode,
+        out string errorMessage)
     {
+        contentNode = null;
+        errorCode = ProviderErrorCode.None;
+        errorMessage = string.Empty;
         JsonArray parts = [];
+
         if (!string.IsNullOrEmpty(message.Content))
-        {
             parts.Add(new JsonObject { ["text"] = message.Content });
-        }
 
-        foreach (ToolCallRecord call in message.ToolCalls)
+        foreach (ToolCallRecord call in message.ToolCalls ?? [])
         {
-            JsonObject part = new()
+            if (call is null) continue;
+            if (string.IsNullOrWhiteSpace(call.ToolName))
             {
-                ["functionCall"] = new JsonObject
-                {
-                    ["name"] = call.ToolName,
-                    ["args"] = ParseJsonObjectOrEmpty(call.ArgumentsJson)
-                }
-            };
-
-            if (!string.IsNullOrWhiteSpace(call.ThoughtSignature))
-            {
-                part["thoughtSignature"] = call.ThoughtSignature;
+                errorCode = ProviderErrorCode.ProtocolError;
+                errorMessage = $"Assistant message '{message.Id}' contains a tool call without a tool name.";
+                return false;
             }
 
+            if (!TryParseArgumentsObject(call.ArgumentsJson, call.ToolName, out JsonObject argsObject, out errorMessage))
+            {
+                errorCode = ProviderErrorCode.ProtocolError;
+                return false;
+            }
+
+            JsonObject part = new()
+            {
+                ["functionCall"] = new JsonObject { ["name"] = call.ToolName, ["args"] = argsObject }
+            };
+            if (!string.IsNullOrWhiteSpace(call.ThoughtSignature)) part["thoughtSignature"] = call.ThoughtSignature;
             parts.Add(part);
         }
 
-        return parts.Count == 0
-            ? null
-            : new JsonObject { ["role"] = "model", ["parts"] = parts };
+        if (parts.Count > 0) contentNode = new JsonObject { ["role"] = "model", ["parts"] = parts };
+        return true;
     }
 
     static bool TryBuildToolResponseGroup(
@@ -263,43 +231,44 @@ public static class GeminiPayloadCompiler
         ref int index,
         Func<AttachmentItem, (bool Ok, string Base64, string MimeType)> readAttachment,
         out JsonObject? contentNode,
+        out ProviderErrorCode errorCode,
         out string errorMessage)
     {
         contentNode = null;
+        errorCode = ProviderErrorCode.None;
         errorMessage = string.Empty;
         JsonArray parts = [];
 
         while (index < messages.Count && messages[index].Role == ChatRole.Tool)
         {
             ChatMessage toolMessage = messages[index];
-            string toolName = toolMessage.ToolCalls.FirstOrDefault()?.ToolName ?? "tool_result";
+            string? toolName = toolMessage.ToolCalls?.FirstOrDefault(static call => call is not null && !string.IsNullOrWhiteSpace(call.ToolName))?.ToolName;
+            if (string.IsNullOrWhiteSpace(toolName))
+            {
+                errorCode = ProviderErrorCode.ProtocolError;
+                errorMessage = $"Tool response message '{toolMessage.Id}' is missing its originating tool name.";
+                return false;
+            }
+
             parts.Add(new JsonObject
             {
                 ["functionResponse"] = new JsonObject
                 {
                     ["name"] = toolName,
-                    ["response"] = new JsonObject { ["result"] = toolMessage.Content }
+                    ["response"] = new JsonObject { ["result"] = toolMessage.Content ?? string.Empty }
                 }
             });
 
             if (!TryAppendAttachmentParts(parts, toolMessage.Attachments, readAttachment, out errorMessage))
             {
+                errorCode = ProviderErrorCode.AttachmentUploadFailed;
                 return false;
             }
 
             index++;
         }
 
-        if (parts.Count == 0)
-        {
-            return true;
-        }
-
-        contentNode = new JsonObject
-        {
-            ["role"] = "user",
-            ["parts"] = parts
-        };
+        if (parts.Count > 0) contentNode = new JsonObject { ["role"] = "user", ["parts"] = parts };
         return true;
     }
 
@@ -310,13 +279,16 @@ public static class GeminiPayloadCompiler
         out string errorMessage)
     {
         errorMessage = string.Empty;
-        if (attachments is null || attachments.Count == 0)
-        {
-            return true;
-        }
+        if (attachments is null || attachments.Count == 0) return true;
 
         foreach (AttachmentItem item in attachments)
         {
+            if (item is null)
+            {
+                errorMessage = "Message attachment entry is null.";
+                return false;
+            }
+
             (bool ok, string base64, string mimeType) = readAttachment(item);
             if (!ok || string.IsNullOrWhiteSpace(base64))
             {
@@ -339,15 +311,8 @@ public static class GeminiPayloadCompiler
 
     static JsonObject BuildGenerationConfig(ProviderTurnRequest request)
     {
-        JsonObject config = new()
-        {
-            ["temperature"] = request.Temperature
-        };
-
-        if (request.MaxOutputTokens > 0)
-        {
-            config["maxOutputTokens"] = request.MaxOutputTokens;
-        }
+        JsonObject config = new() { ["temperature"] = request.Temperature };
+        if (request.MaxOutputTokens > 0) config["maxOutputTokens"] = request.MaxOutputTokens;
 
         int budget = request.ThinkingLevel switch
         {
@@ -362,31 +327,35 @@ public static class GeminiPayloadCompiler
         config["thinkingConfig"] = request.ThinkingLevel == ThinkingLevel.Off
             ? new JsonObject { ["thinkingBudget"] = 0 }
             : new JsonObject { ["includeThoughts"] = true, ["thinkingBudget"] = budget };
-
         return config;
     }
 
     static JsonObject CreateTextContent(string role, string text) =>
-        new()
-        {
-            ["role"] = role,
-            ["parts"] = new JsonArray { new JsonObject { ["text"] = text } }
-        };
+        new() { ["role"] = role, ["parts"] = new JsonArray { new JsonObject { ["text"] = text } } };
 
-    static JsonObject ParseJsonObjectOrEmpty(string rawJson)
+    static bool TryParseArgumentsObject(string? rawJson, string toolName, out JsonObject argsObject, out string errorMessage)
     {
-        if (string.IsNullOrWhiteSpace(rawJson))
-        {
-            return [];
-        }
+        argsObject = [];
+        errorMessage = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawJson)) return true;
 
         try
         {
-            return JsonNode.Parse(rawJson) as JsonObject ?? [];
+            if (JsonNode.Parse(rawJson) is JsonObject parsedObject)
+            {
+                argsObject = parsedObject;
+                return true;
+            }
+
+            errorMessage = $"Tool call '{toolName}' arguments JSON must be an object.";
+            Log($"[GeminiPayloadCompiler] {errorMessage}", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return [];
+            errorMessage = $"Tool call '{toolName}' has malformed arguments JSON: {ex.Message}";
+            Log($"[GeminiPayloadCompiler] {errorMessage}", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
         }
     }
 
@@ -395,8 +364,8 @@ public static class GeminiPayloadCompiler
             ? (true, base64, mimeType)
             : (false, string.Empty, string.Empty);
 
-    internal static string NormalizeSchemaType(string rawType) =>
-        rawType.Trim().ToLowerInvariant() switch
+    internal static string NormalizeSchemaType(string? rawType) =>
+        (rawType ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "int" or "int32" or "int64" or "integer" => "integer",
             "float" or "double" or "decimal" or "number" => "number",

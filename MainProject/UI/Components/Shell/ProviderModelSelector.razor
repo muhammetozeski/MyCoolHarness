@@ -1,0 +1,233 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+@inherits HarnessComponentBase
+@using System.Threading
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Providers
+
+<ProviderModelSelectorCss />
+
+<div class="provider-selector-bar">
+    <CoreSelect Value="@SelectedProviderValue"
+                ValueChanged="HandleProviderChangedAsync"
+                CustomClass="selector-control selector-provider"
+                aria-label="@Strings.ProviderLabel"
+                title="@Strings.ProviderLabel">
+        <option value="@nameof(LlmProviderKind.AiStudioWeb)">@Strings.ProviderAiStudioWeb</option>
+        <option value="@nameof(LlmProviderKind.GeminiApi)">@Strings.ProviderGeminiApi</option>
+        <option value="@nameof(LlmProviderKind.LlamaCpp)">@Strings.ProviderLlamaCpp</option>
+    </CoreSelect>
+
+    <CoreSelect Value="@SelectedModelId"
+                ValueChanged="HandleModelChanged"
+                CustomClass="selector-control selector-model"
+                Disabled="@(_isLoadingModels || _models.Count == 0)"
+                aria-label="@Strings.ModelLabel"
+                title="@ModelTooltip">
+        @if (_models.Count == 0)
+        {
+            <option value="@SelectedModelId">@(_isLoadingModels ? Strings.StatusWorking : Strings.ProviderNoModels)</option>
+        }
+        else
+        {
+            @foreach (ModelDescriptor model in _models)
+            {
+                <option value="@model.Id">@model.DisplayName</option>
+            }
+        }
+    </CoreSelect>
+
+    <CoreSelect Value="@SelectedThinkingValue"
+                ValueChanged="HandleThinkingChanged"
+                CustomClass="selector-control selector-thinking"
+                aria-label="@Strings.ThinkingLevelLabel"
+                title="@Strings.ThinkingLevelLabel">
+        <option value="@nameof(ThinkingLevel.Off)">@Strings.ThinkingOff</option>
+        <option value="@nameof(ThinkingLevel.Low)">@Strings.ThinkingLow</option>
+        <option value="@nameof(ThinkingLevel.Medium)">@Strings.ThinkingMedium</option>
+        <option value="@nameof(ThinkingLevel.High)">@Strings.ThinkingHigh</option>
+        <option value="@nameof(ThinkingLevel.XHigh)">@Strings.ThinkingXHigh</option>
+    </CoreSelect>
+
+    @if (_isLoadingModels)
+    {
+        <CoreSpinner SizePx="@AppMeasures.Size.Px16" BorderWidthPx="@AppMeasures.Border.Medium" />
+    }
+    else
+    {
+        <CoreButton Appearance="ControlAppearance.Compact"
+                    CustomClass="selector-action-btn"
+                    title="@Strings.ButtonRefresh"
+                    aria-label="@Strings.ButtonRefresh"
+                    OnClick="RefreshModelsAsync">
+            ↻
+        </CoreButton>
+    }
+
+    @if (SelectedProvider == LlmProviderKind.AiStudioWeb)
+    {
+        <CoreButton Appearance="ControlAppearance.Compact"
+                    CustomClass="selector-action-btn selector-aistudio-btn"
+                    title="@Strings.ProviderOpenAiStudio"
+                    aria-label="@Strings.ProviderOpenAiStudio"
+                    OnClick="OpenAiStudioWindowAsync">
+            🌐
+        </CoreButton>
+    }
+</div>
+
+@code {
+    const bool IsLogEnabled = true;
+
+    IReadOnlyList<ModelDescriptor> _models = [];
+    LlmProviderKind _loadedForProvider = LlmProviderKind.AiStudioWeb;
+    bool _hasLoadedOnce;
+    bool _isLoadingModels;
+    bool _bridgeSubscribed;
+    bool _lastAiStudioAuthState;
+    int _loadVersion;
+
+    LlmProviderKind SelectedProvider => HarnessWorkspaceStore.Shared.ActiveProviderKind;
+    string SelectedProviderValue => SelectedProvider.ToString();
+    string SelectedModelId => HarnessWorkspaceStore.Shared.ActiveModelId;
+    string SelectedThinkingValue => HarnessWorkspaceStore.Shared.ActiveThinkingLevel.ToString();
+
+    ModelDescriptor? ActiveModel => _models.FirstOrDefault(m => string.Equals(m.Id, SelectedModelId, StringComparison.OrdinalIgnoreCase));
+
+    string ModelTooltip => ActiveModel is { } model
+        ? $"{model.DisplayName} · {(model.SupportsVision ? Strings.ProviderVisionSupported : Strings.ProviderVisionUnsupported)}"
+        : Strings.ModelLabel;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (!_bridgeSubscribed)
+        {
+            AiStudioBrowserBridge.StatusChanged += HandleAiStudioStatusChanged;
+            _bridgeSubscribed = true;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: true);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_hasLoadedOnce && _loadedForProvider != SelectedProvider && !_isLoadingModels)
+        {
+            _ = InvokeAsync(() => LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false));
+        }
+    }
+
+    async Task HandleProviderChangedAsync(string? rawValue)
+    {
+        if (!Enum.TryParse(rawValue, ignoreCase: true, out LlmProviderKind nextProvider))
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.SetProviderSelection(nextProvider, SelectedModelId, HarnessWorkspaceStore.Shared.ActiveThinkingLevel);
+        await LoadModelsForProviderAsync(nextProvider, keepSelectionIfMissing: false);
+    }
+
+    void HandleModelChanged(string? rawModelId)
+    {
+        if (string.IsNullOrWhiteSpace(rawModelId))
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.SetProviderSelection(SelectedProvider, rawModelId, HarnessWorkspaceStore.Shared.ActiveThinkingLevel);
+    }
+
+    void HandleThinkingChanged(string? rawThinking)
+    {
+        if (!Enum.TryParse(rawThinking, ignoreCase: true, out ThinkingLevel nextThinking))
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.SetProviderSelection(SelectedProvider, SelectedModelId, nextThinking);
+    }
+
+    Task RefreshModelsAsync() => LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false);
+
+    async Task LoadModelsForProviderAsync(LlmProviderKind kind, bool keepSelectionIfMissing)
+    {
+        int currentVersion = Interlocked.Increment(ref _loadVersion);
+        _isLoadingModels = true;
+        _loadedForProvider = kind;
+        _hasLoadedOnce = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            ILlmProvider provider = ProviderRegistry.Shared.GetProvider(kind);
+            IReadOnlyList<ModelDescriptor> discovered = await provider.ListModelsAsync();
+            if (currentVersion != _loadVersion)
+            {
+                return;
+            }
+
+            _models = discovered ?? [];
+            if (_models.Count > 0 && !keepSelectionIfMissing &&
+                !_models.Any(m => string.Equals(m.Id, SelectedModelId, StringComparison.OrdinalIgnoreCase)))
+            {
+                HarnessWorkspaceStore.Shared.SetProviderSelection(kind, _models[0].Id, HarnessWorkspaceStore.Shared.ActiveThinkingLevel);
+            }
+            else if (_models.Count > 0 && string.IsNullOrWhiteSpace(SelectedModelId))
+            {
+                HarnessWorkspaceStore.Shared.SetProviderSelection(kind, _models[0].Id, HarnessWorkspaceStore.Shared.ActiveThinkingLevel);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"ProviderModelSelector failed loading models for {kind}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            if (currentVersion == _loadVersion)
+            {
+                _models = [];
+            }
+        }
+        finally
+        {
+            if (currentVersion == _loadVersion)
+            {
+                _isLoadingModels = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    void HandleAiStudioStatusChanged(AiStudioBridgeStatus status)
+    {
+        bool becameAuthenticated = status.IsAuthenticated && !_lastAiStudioAuthState;
+        _lastAiStudioAuthState = status.IsAuthenticated;
+
+        if (becameAuthenticated && SelectedProvider == LlmProviderKind.AiStudioWeb)
+        {
+            Log("AI Studio authenticated; refreshing live model list.", isRun: IsLogEnabled);
+            _ = InvokeAsync(() => LoadModelsForProviderAsync(LlmProviderKind.AiStudioWeb, keepSelectionIfMissing: false));
+        }
+    }
+
+    async Task OpenAiStudioWindowAsync()
+    {
+        HarnessSession? session = HarnessWorkspaceStore.Shared.ActiveSession;
+        string sessionId = session?.Id ?? "default";
+        bool inPrivate = session?.IsEphemeral == true || Settings.AiStudioInPrivate.Value;
+        await AiStudioBrowserBridge.EnsureSessionWindowAsync(sessionId, session?.AiStudioPromptUrl, inPrivate);
+        await AiStudioBrowserBridge.SetWindowVisibilityAsync(sessionId, visible: true);
+    }
+
+    public override void Dispose()
+    {
+        if (_bridgeSubscribed)
+        {
+            AiStudioBrowserBridge.StatusChanged -= HandleAiStudioStatusChanged;
+            _bridgeSubscribed = false;
+        }
+
+        base.Dispose();
+    }
+}

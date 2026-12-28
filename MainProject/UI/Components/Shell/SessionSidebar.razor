@@ -1,0 +1,285 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<SessionSidebarCss />
+
+<aside class="session-sidebar @(IsOpen ? "is-open" : "is-collapsed")">
+    <div class="sidebar-top-actions">
+        <div class="sidebar-heading-row">
+            <span class="sidebar-heading">@Strings.SidebarSessionsTitle</span>
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="sidebar-vault-btn"
+                        title="@Strings.HeaderPasswordVault"
+                        OnClick="OpenPasswordVault">
+                @(IsVaultUnlocked ? "🔓 " + Strings.SidebarVaultUnlocked : "🔒 " + Strings.SidebarVaultLocked)
+            </CoreButton>
+        </div>
+
+        <Stack Direction="@Stack.Directions.Row" Space="@AppMeasures.Space.Px6" Wrap="false" CustomClass="sidebar-create-row">
+            <PrimaryButton CustomClass="sidebar-create-btn" OnClick="CreateStandardSession">
+                ＋ @Strings.SidebarNewSession
+            </PrimaryButton>
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="sidebar-ephemeral-btn"
+                        title="@Strings.SidebarNewEphemeralSession"
+                        aria-label="@Strings.SidebarNewEphemeralSession"
+                        OnClick="CreateEphemeralSession">
+                🛡
+            </CoreButton>
+        </Stack>
+
+        <CoreInput Placeholder="@Strings.SidebarSearchPlaceholder"
+                   Icon="🔍"
+                   CustomClass="sidebar-search-input"
+                   Value="@_searchText"
+                   ValueChanged="HandleSearchChanged" />
+    </div>
+
+    <div class="sidebar-session-list">
+        @if (FilteredSessions.Count == 0)
+        {
+            <div class="sidebar-empty">@Strings.SidebarNoSessions</div>
+        }
+        else
+        {
+            @foreach (SessionSummary summary in FilteredSessions)
+            {
+                bool isActive = string.Equals(summary.Id, ActiveSessionId, StringComparison.Ordinal);
+                bool isRenaming = string.Equals(summary.Id, _renamingSessionId, StringComparison.Ordinal);
+
+                <div class="sidebar-session-item @(isActive ? "is-active" : "") @(summary.IsLockedByPassword ? "is-locked" : "")"
+                     @key="summary.Id">
+                    @if (isRenaming)
+                    {
+                        <div class="sidebar-rename-box">
+                            <CoreInput Value="@_renameDraft"
+                                       ValueChanged="HandleRenameDraftChanged"
+                                       IsGrouped="false"
+                                       PreventDefaultKeys="@RenameBlockedKeys"
+                                       OnKeyDown="HandleRenameKeyDown"
+                                       CustomClass="sidebar-rename-input" />
+                            <div class="sidebar-rename-actions">
+                                <CoreButton Appearance="ControlAppearance.Compact"
+                                            CustomClass="sidebar-mini-btn"
+                                            OnClick="CommitRename">
+                                    @Strings.ButtonSave
+                                </CoreButton>
+                                <CoreButton Appearance="ControlAppearance.Compact"
+                                            CustomClass="sidebar-mini-btn"
+                                            OnClick="CancelRename">
+                                    @Strings.ButtonCancel
+                                </CoreButton>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="sidebar-session-row" @ondblclick="() => BeginRename(summary)">
+                            <CoreButton Appearance="ControlAppearance.Bare"
+                                        IsFullWidth="true"
+                                        CustomClass="sidebar-session-select-btn"
+                                        OnClick="() => HandleSelectSession(summary)">
+                                <div class="sidebar-session-copy">
+                                    <span class="sidebar-session-title">@FormatSessionTitle(summary)</span>
+                                    <div class="sidebar-session-meta">
+                                        <span>@string.Format(Strings.SidebarMessageCount, summary.MessageCount)</span>
+                                        @if (summary.IsEphemeral)
+                                        {
+                                            <CoreChip Text="@Strings.SidebarSessionEphemeral"
+                                                      Background="@AppColors.SurfaceTintAccent"
+                                                      TextColor="@AppColors.TextPrimary"
+                                                      PaddingX="@AppMeasures.Space.Px6"
+                                                      PaddingY="@AppMeasures.Space.Px2"
+                                                      FontSize="@AppMeasures.Font.XSmall" />
+                                        }
+                                        @if (summary.IsLockedByPassword)
+                                        {
+                                            <CoreChip Text="@Strings.SidebarSessionLocked"
+                                                      Background="@AppColors.SurfaceStrong"
+                                                      TextColor="@AppColors.TextWarning"
+                                                      PaddingX="@AppMeasures.Space.Px6"
+                                                      PaddingY="@AppMeasures.Space.Px2"
+                                                      FontSize="@AppMeasures.Font.XSmall" />
+                                        }
+                                    </div>
+                                </div>
+                            </CoreButton>
+
+                            @if (!summary.IsLockedByPassword)
+                            {
+                                <CoreButton Appearance="ControlAppearance.Compact"
+                                            CustomClass="sidebar-rename-trigger"
+                                            aria-label="@Strings.ButtonApply"
+                                            title="@Strings.ButtonApply"
+                                            OnClick="() => BeginRename(summary)">
+                                    ✎
+                                </CoreButton>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    <div class="sidebar-footer">
+        <span class="sidebar-workspace-label">@Strings.SidebarWorkspaceLabel</span>
+        <span class="sidebar-workspace-path" title="@HarnessWorkspaceStore.Shared.ActiveWorkingDirectory">
+            @FormatWorkspaceLabel()
+        </span>
+    </div>
+</aside>
+
+@code {
+    static readonly IReadOnlyList<string> RenameBlockedKeys = ["Enter", "Escape"];
+
+    /// <summary>Gets or sets whether the sidebar pane is expanded.</summary>
+    [Parameter] public bool IsOpen { get; set; } = true;
+
+    /// <summary>Optional callback raised after switching or creating a session.</summary>
+    [Parameter] public EventCallback<HarnessSession> OnSessionActivated { get; set; }
+
+    string _searchText = string.Empty;
+    string? _renamingSessionId;
+    string _renameDraft = string.Empty;
+
+    string? ActiveSessionId => HarnessWorkspaceStore.Shared.ActiveSession?.Id;
+
+    bool IsVaultUnlocked => HarnessWorkspaceStore.Shared.IsPasswordVaultUnlocked;
+
+    IReadOnlyList<SessionSummary> FilteredSessions
+    {
+        get
+        {
+            IReadOnlyList<SessionSummary> all = HarnessWorkspaceStore.Shared.SessionSummaries;
+            if (string.IsNullOrWhiteSpace(_searchText))
+            {
+                return all;
+            }
+
+            string needle = _searchText.Trim();
+            return [.. all.Where(s =>
+                s.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                s.ModelId.Contains(needle, StringComparison.OrdinalIgnoreCase))];
+        }
+    }
+
+    void HandleSearchChanged(string value) => _searchText = value ?? string.Empty;
+
+    void HandleRenameDraftChanged(string value) => _renameDraft = value ?? string.Empty;
+
+    void OpenPasswordVault() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, 0);
+
+    async Task CreateStandardSession()
+    {
+        if (SessionCryptoService.Shared.ActiveMode == SessionEncryptionMode.UserPassword &&
+            !SessionCryptoService.Shared.IsPasswordVaultUnlocked)
+        {
+            WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, 0);
+            return;
+        }
+
+        HarnessSession created = HarnessWorkspaceStore.Shared.CreateNewSession(isEphemeral: false);
+        if (OnSessionActivated.HasDelegate)
+        {
+            await OnSessionActivated.InvokeAsync(created);
+        }
+    }
+
+    async Task CreateEphemeralSession()
+    {
+        HarnessSession created = HarnessWorkspaceStore.Shared.CreateNewSession(isEphemeral: true);
+        if (OnSessionActivated.HasDelegate)
+        {
+            await OnSessionActivated.InvokeAsync(created);
+        }
+    }
+
+    async Task HandleSelectSession(SessionSummary summary)
+    {
+        if (summary.IsLockedByPassword)
+        {
+            WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, 0);
+            return;
+        }
+
+        HarnessSession? loaded = HarnessWorkspaceStore.Shared.SelectSession(summary.Id);
+        if (loaded is not null && OnSessionActivated.HasDelegate)
+        {
+            await OnSessionActivated.InvokeAsync(loaded);
+        }
+    }
+
+    void BeginRename(SessionSummary summary)
+    {
+        if (summary.IsLockedByPassword)
+        {
+            return;
+        }
+
+        _renamingSessionId = summary.Id;
+        _renameDraft = summary.Title;
+    }
+
+    void CommitRename()
+    {
+        if (string.IsNullOrWhiteSpace(_renamingSessionId))
+        {
+            return;
+        }
+
+        string targetId = _renamingSessionId;
+        string trimmed = _renameDraft.Trim();
+        _renamingSessionId = null;
+        _renameDraft = string.Empty;
+
+        if (trimmed.Length == 0)
+        {
+            return;
+        }
+
+        if (TranscriptStore.Shared.RenameSession(targetId, trimmed))
+        {
+            if (HarnessWorkspaceStore.Shared.ActiveSession is { } active &&
+                string.Equals(active.Id, targetId, StringComparison.Ordinal))
+            {
+                active.Title = trimmed;
+            }
+
+            HarnessWorkspaceStore.Shared.RefreshCatalogs();
+        }
+    }
+
+    void CancelRename()
+    {
+        _renamingSessionId = null;
+        _renameDraft = string.Empty;
+    }
+
+    void HandleRenameKeyDown(KeyboardEventArgs args)
+    {
+        if (string.Equals(args.Key, "Enter", StringComparison.Ordinal))
+        {
+            CommitRename();
+        }
+        else if (string.Equals(args.Key, "Escape", StringComparison.Ordinal))
+        {
+            CancelRename();
+        }
+    }
+
+    static string FormatSessionTitle(SessionSummary summary) =>
+        string.IsNullOrWhiteSpace(summary.Title) ? Strings.SessionUntitled : summary.Title;
+
+    static string FormatWorkspaceLabel()
+    {
+        string path = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return Strings.HeaderNoWorkspace;
+        }
+
+        return path;
+    }
+}

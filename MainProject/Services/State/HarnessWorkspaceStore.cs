@@ -5,7 +5,7 @@ using MyCoolHarness.MainProject.Services.Transcript;
 namespace MyCoolHarness.MainProject.Services.State;
 
 /// <summary>
-/// Central reactive workspace state container synchronized with <see cref="SettingsManager.SettingsSaved"/>, catalogs, and session persistence.
+/// Tracks active workspace directory, open session, catalog snapshots, provider selection, busy state, and status banner in response to <see cref="SettingsManager.SettingsSaved"/>.
 /// </summary>
 public sealed class HarnessWorkspaceStore
 {
@@ -15,12 +15,17 @@ public sealed class HarnessWorkspaceStore
     public static readonly HarnessWorkspaceStore Shared = new();
 
     bool _isAgentBusy;
+    bool _lastStatusBannerIsCatalogDiagnostic;
     string _lastStatusBanner = string.Empty;
     string _lastObservedDefaultWorkingDirectory = string.Empty;
+    string _lastObservedProviderId = string.Empty;
+    string _lastObservedModelId = string.Empty;
+    string _lastObservedThinkingLevel = string.Empty;
 
-    /// <summary>Subscribes to <see cref="SettingsManager.SettingsSaved"/> so rule, skill, and provider snapshots stay live.</summary>
+    /// <summary>Subscribes to <see cref="SettingsManager.SettingsSaved"/> and records initial observed settings values.</summary>
     public HarnessWorkspaceStore()
     {
+        CaptureObservedSettings();
         SettingsManager.SettingsSaved += HandleSettingsSaved;
     }
 
@@ -74,6 +79,7 @@ public sealed class HarnessWorkspaceStore
         set
         {
             string normalized = value ?? string.Empty;
+            _lastStatusBannerIsCatalogDiagnostic = false;
             if (string.Equals(_lastStatusBanner, normalized, StringComparison.Ordinal))
             {
                 return;
@@ -93,9 +99,9 @@ public sealed class HarnessWorkspaceStore
     /// </summary>
     public void Initialize()
     {
-        _lastObservedDefaultWorkingDirectory = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
+        CaptureObservedSettings();
         ActiveWorkingDirectory = AppPaths.ResolveDefaultWorkingDirectory(_lastObservedDefaultWorkingDirectory);
-        SyncProviderFromSettings();
+        ApplyProviderSettings(forceAll: true);
 
         RefreshCatalogsCore();
 
@@ -130,23 +136,23 @@ public sealed class HarnessWorkspaceStore
         NotifyStateChanged();
     }
 
-    /// <summary>Changes <see cref="ActiveWorkingDirectory"/> to an existing directory, updates the active session, and refreshes catalogs.</summary>
-    /// <param name="path">Target workspace directory path.</param>
-    public void SetWorkingDirectory(string path)
+    /// <summary>Changes <see cref="ActiveWorkingDirectory"/> to an existing fully qualified directory, updates the active session, and refreshes catalogs.</summary>
+    /// <param name="path">Target fully qualified workspace directory path.</param>
+    public void SetWorkingDirectory(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        if (!TryNormalizeExistingDirectory(path, out string normalized))
         {
-            LastStatusBanner = "Selected workspace directory does not exist.";
+            LastStatusBanner = "Selected workspace directory must be an existing fully qualified path.";
+            Log($"[WARN] Rejected workspace directory '{path ?? string.Empty}'.", LogLevel.Warning, isRun: IsLogEnabled);
             return;
         }
 
-        string normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         ActiveWorkingDirectory = normalized;
 
         if (ActiveSession is not null)
         {
             ActiveSession.WorkingDirectory = normalized;
-            TrySaveActiveSession();
+            _ = TrySaveActiveSession();
         }
 
         RefreshCatalogs();
@@ -155,9 +161,15 @@ public sealed class HarnessWorkspaceStore
 
     /// <summary>Loads and activates the session identified by <paramref name="sessionId"/>.</summary>
     /// <param name="sessionId">Target session identifier.</param>
-    /// <returns>The loaded session, or null when missing or password-locked.</returns>
-    public HarnessSession? SelectSession(string sessionId)
+    /// <returns>The loaded session, or null when missing, invalid, or password-locked.</returns>
+    public HarnessSession? SelectSession(string? sessionId)
     {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            LastStatusBanner = "Unable to open session because the session identifier is empty.";
+            return null;
+        }
+
         HarnessSession? loaded = TranscriptStore.Shared.LoadSession(sessionId);
         if (loaded is null)
         {
@@ -197,7 +209,7 @@ public sealed class HarnessWorkspaceStore
     /// <param name="kind">Selected provider backend.</param>
     /// <param name="modelId">Selected model identifier.</param>
     /// <param name="thinking">Selected reasoning effort level.</param>
-    public void SetProviderSelection(LlmProviderKind kind, string modelId, ThinkingLevel thinking)
+    public void SetProviderSelection(LlmProviderKind kind, string? modelId, ThinkingLevel thinking)
     {
         ActiveProviderKind = kind;
         ActiveModelId = string.IsNullOrWhiteSpace(modelId) ? AppConstants.DefaultModelId : modelId.Trim();
@@ -206,13 +218,16 @@ public sealed class HarnessWorkspaceStore
         Settings.ActiveProviderId.Value = kind.ToString();
         Settings.ActiveModelId.Value = ActiveModelId;
         Settings.ActiveThinkingLevel.Value = thinking.ToString();
+        _lastObservedProviderId = Settings.ActiveProviderId.Value;
+        _lastObservedModelId = Settings.ActiveModelId.Value;
+        _lastObservedThinkingLevel = Settings.ActiveThinkingLevel.Value;
 
         if (ActiveSession is not null)
         {
             ActiveSession.ProviderKind = ActiveProviderKind;
             ActiveSession.ModelId = ActiveModelId;
             ActiveSession.ThinkingLevel = ActiveThinkingLevel;
-            TrySaveActiveSession();
+            _ = TrySaveActiveSession();
         }
 
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
@@ -221,21 +236,109 @@ public sealed class HarnessWorkspaceStore
     /// <summary>Raises <see cref="StateChanged"/> to trigger UI re-rendering.</summary>
     public void NotifyStateChanged() => StateChanged?.Invoke();
 
+    void CaptureObservedSettings()
+    {
+        _lastObservedDefaultWorkingDirectory = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
+        _lastObservedProviderId = Settings.ActiveProviderId.Value ?? string.Empty;
+        _lastObservedModelId = Settings.ActiveModelId.Value ?? string.Empty;
+        _lastObservedThinkingLevel = Settings.ActiveThinkingLevel.Value ?? string.Empty;
+    }
+
     void HandleSettingsSaved()
     {
+        bool sessionChanged = false;
         string configuredDir = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
         if (!string.Equals(configuredDir, _lastObservedDefaultWorkingDirectory, StringComparison.Ordinal))
         {
             _lastObservedDefaultWorkingDirectory = configuredDir;
-            if (!AppPaths.IsUnsafeDefaultWorkingDirectory(configuredDir) && Directory.Exists(configuredDir))
+            if (TryNormalizeExistingDirectory(configuredDir, out string normalizedDir) &&
+                !AppPaths.IsUnsafeDefaultWorkingDirectory(normalizedDir))
             {
-                ActiveWorkingDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredDir));
+                ActiveWorkingDirectory = normalizedDir;
+                if (ActiveSession is not null)
+                {
+                    ActiveSession.WorkingDirectory = normalizedDir;
+                    sessionChanged = true;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(configuredDir))
+            {
+                Log($"[WARN] Ignored unsafe, missing, or relative DefaultWorkingDirectory '{configuredDir}'.", LogLevel.Warning, isRun: IsLogEnabled);
             }
         }
 
-        SyncProviderFromSettings();
+        if (ApplyProviderSettings(forceAll: false))
+        {
+            sessionChanged = true;
+        }
+
+        if (sessionChanged)
+        {
+            _ = TrySaveActiveSession();
+        }
+
         RefreshCatalogsCore();
         NotifyStateChanged();
+    }
+
+    bool ApplyProviderSettings(bool forceAll)
+    {
+        bool sessionChanged = false;
+        string configuredProviderId = Settings.ActiveProviderId.Value ?? string.Empty;
+        if (forceAll || !string.Equals(configuredProviderId, _lastObservedProviderId, StringComparison.Ordinal))
+        {
+            _lastObservedProviderId = configuredProviderId;
+            if (Enum.TryParse(configuredProviderId, ignoreCase: true, out LlmProviderKind provider))
+            {
+                ActiveProviderKind = provider;
+                if (!forceAll && ActiveSession is not null && ActiveSession.ProviderKind != provider)
+                {
+                    ActiveSession.ProviderKind = provider;
+                    sessionChanged = true;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(configuredProviderId))
+            {
+                Log($"[WARN] Ignored unknown ActiveProviderId '{configuredProviderId}'.", LogLevel.Warning, isRun: IsLogEnabled);
+            }
+        }
+
+        string configuredModelId = Settings.ActiveModelId.Value ?? string.Empty;
+        if (forceAll || !string.Equals(configuredModelId, _lastObservedModelId, StringComparison.Ordinal))
+        {
+            _lastObservedModelId = configuredModelId;
+            if (!string.IsNullOrWhiteSpace(configuredModelId))
+            {
+                string trimmedModel = configuredModelId.Trim();
+                ActiveModelId = trimmedModel;
+                if (!forceAll && ActiveSession is not null && !string.Equals(ActiveSession.ModelId, trimmedModel, StringComparison.Ordinal))
+                {
+                    ActiveSession.ModelId = trimmedModel;
+                    sessionChanged = true;
+                }
+            }
+        }
+
+        string configuredThinking = Settings.ActiveThinkingLevel.Value ?? string.Empty;
+        if (forceAll || !string.Equals(configuredThinking, _lastObservedThinkingLevel, StringComparison.Ordinal))
+        {
+            _lastObservedThinkingLevel = configuredThinking;
+            if (Enum.TryParse(configuredThinking, ignoreCase: true, out ThinkingLevel thinking))
+            {
+                ActiveThinkingLevel = thinking;
+                if (!forceAll && ActiveSession is not null && ActiveSession.ThinkingLevel != thinking)
+                {
+                    ActiveSession.ThinkingLevel = thinking;
+                    sessionChanged = true;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(configuredThinking))
+            {
+                Log($"[WARN] Ignored unknown ActiveThinkingLevel '{configuredThinking}'.", LogLevel.Warning, isRun: IsLogEnabled);
+            }
+        }
+
+        return sessionChanged;
     }
 
     void RefreshCatalogsCore()
@@ -248,31 +351,41 @@ public sealed class HarnessWorkspaceStore
         RulesSnapshot = RuleCatalogService.Shared.BuildSnapshot(ActiveWorkingDirectory);
         SkillsSnapshot = SkillCatalogService.Shared.BuildSnapshot(ActiveWorkingDirectory);
         SessionSummaries = TranscriptStore.Shared.ListSummaries();
+        UpdateCatalogDiagnosticBanner();
     }
 
-    void SyncProviderFromSettings()
+    void UpdateCatalogDiagnosticBanner()
     {
-        if (Enum.TryParse(Settings.ActiveProviderId.Value, ignoreCase: true, out LlmProviderKind provider))
+        int ruleErrors = RuleCatalogService.Shared.LastReadErrors.Count;
+        int skillWarnings = SkillCatalogService.Shared.LastWarnings.Count;
+        if (ruleErrors == 0 && skillWarnings == 0)
         {
-            ActiveProviderKind = provider;
+            if (_lastStatusBannerIsCatalogDiagnostic)
+            {
+                _lastStatusBanner = string.Empty;
+                _lastStatusBannerIsCatalogDiagnostic = false;
+            }
+
+            return;
         }
 
-        if (!string.IsNullOrWhiteSpace(Settings.ActiveModelId.Value))
+        if (string.IsNullOrEmpty(_lastStatusBanner) || _lastStatusBannerIsCatalogDiagnostic)
         {
-            ActiveModelId = Settings.ActiveModelId.Value.Trim();
-        }
-
-        if (Enum.TryParse(Settings.ActiveThinkingLevel.Value, ignoreCase: true, out ThinkingLevel thinking))
-        {
-            ActiveThinkingLevel = thinking;
+            _lastStatusBanner = $"Catalog warning: {ruleErrors} unreadable rule file(s), {skillWarnings} skill warning(s). Check diagnostic logs.";
+            _lastStatusBannerIsCatalogDiagnostic = true;
         }
     }
 
     void ApplySessionMetadata(HarnessSession session)
     {
-        if (!string.IsNullOrWhiteSpace(session.WorkingDirectory) && Directory.Exists(session.WorkingDirectory))
+        ArgumentNullException.ThrowIfNull(session);
+        if (TryNormalizeExistingDirectory(session.WorkingDirectory, out string normalizedDir))
         {
-            ActiveWorkingDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(session.WorkingDirectory));
+            ActiveWorkingDirectory = normalizedDir;
+        }
+        else if (!string.IsNullOrWhiteSpace(session.WorkingDirectory))
+        {
+            Log($"[WARN] Ignored invalid or relative session working directory '{session.WorkingDirectory}'.", LogLevel.Warning, isRun: IsLogEnabled);
         }
 
         ActiveProviderKind = session.ProviderKind;
@@ -284,21 +397,61 @@ public sealed class HarnessWorkspaceStore
         ActiveThinkingLevel = session.ThinkingLevel;
     }
 
-    void TrySaveActiveSession()
+    bool TrySaveActiveSession()
     {
         if (ActiveSession is null)
         {
-            return;
+            return false;
         }
 
         try
         {
             TranscriptStore.Shared.SaveSession(ActiveSession);
+            return true;
         }
         catch (InvalidOperationException ex)
         {
-            Log($"[WARN] Deferred session save while vault is locked: {ex.Message}", isRun: IsLogEnabled);
+            Log($"[WARN] Deferred session save while vault is locked: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
             LastStatusBanner = ex.Message;
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"[ERROR] Failed saving active session '{ActiveSession.Id}': {ex.Message}", LogLevel.Error, isRun: IsLogEnabled);
+            LastStatusBanner = $"Unable to save session: {ex.Message}";
+            return false;
+        }
+    }
+
+    static bool TryNormalizeExistingDirectory(string? rawPath, out string normalizedPath)
+    {
+        normalizedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return false;
+        }
+
+        string trimmed = rawPath.Trim();
+        if (!Path.IsPathFullyQualified(trimmed))
+        {
+            return false;
+        }
+
+        try
+        {
+            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
+            if (!Directory.Exists(fullPath))
+            {
+                return false;
+            }
+
+            normalizedPath = fullPath;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log($"[WARN] Invalid directory path '{trimmed}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
         }
     }
 

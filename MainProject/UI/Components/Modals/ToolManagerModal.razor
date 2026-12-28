@@ -1,0 +1,185 @@
+@using MyCoolHarness.MainProject.Services.Tools
+@inherits HarnessComponentBase
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.ToolManagerTitle"
+           Icon="🧰"
+           InitialWidth="880"
+           InitialHeight="650"
+           MinWidth="520"
+           MinHeight="380"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <ToolManagerModalCss />
+        @{
+            IReadOnlyList<ToolDefinition> allTools = ToolRegistry.Shared.GetAllTools();
+            HashSet<string> disabledSet = ModalPipeHelpers.ParseSet(Settings.DisabledToolNames.Value);
+            HashSet<string> confirmSet = ModalPipeHelpers.ParseSet(Settings.ConfirmToolNames.Value);
+            List<string> categories = [AllCategoryKey, .. allTools.Select(static t => t.Category).Distinct(StringComparer.OrdinalIgnoreCase)];
+            List<ToolDefinition> filtered = FilterTools(allTools);
+        }
+        <div class="hm-shell tool-modal-shell">
+            <CoreCard Background="@AppColors.SurfaceSubtle"
+                      Padding="@($"{AppMeasures.Space.Px12}px")"
+                      BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                      BackdropFilter="none"
+                      Shadow="none">
+                <div class="hm-row-between">
+                    <CoreSwitch Checked="@Settings.AutoExecuteTools.Value"
+                                CheckedChanged="HandleAutoExecuteChanged"
+                                Label="@Strings.ToolManagerAutoExecute"
+                                Description="@Strings.ToolManagerAutoExecuteDesc" />
+                    <SecondaryButton OnClick="HandleResetPolicies">@Strings.ToolManagerResetPolicies</SecondaryButton>
+                </div>
+            </CoreCard>
+
+            <div class="hm-row-between">
+                <div class="hm-grow hm-field">
+                    <CoreInput Placeholder="@Strings.ToolManagerSearchPlaceholder"
+                               Icon="🔎"
+                               @bind-Value="_searchQuery" />
+                </div>
+                <CoreChip Text="@($"{allTools.Count - disabledSet.Count} / {allTools.Count}")"
+                          Background="@AppColors.SurfaceTintPrimary"
+                          TextColor="@AppColors.TextPrimary"
+                          PaddingX="10"
+                          PaddingY="4" />
+            </div>
+
+            <div class="hm-row">
+                @foreach (string category in categories)
+                {
+                    bool active = string.Equals(_selectedCategory, category, StringComparison.OrdinalIgnoreCase);
+                    <CoreButton Appearance="ControlAppearance.Bare"
+                                CustomClass="@(active ? "tool-cat-pill is-active" : "tool-cat-pill")"
+                                OnClick="@(() => _selectedCategory = category)">
+                        @(string.Equals(category, AllCategoryKey, StringComparison.Ordinal) ? Strings.LabelAll : category)
+                    </CoreButton>
+                }
+            </div>
+
+            <div class="hm-scroll">
+                @if (filtered.Count == 0)
+                {
+                    <div class="hm-empty">@Strings.ToolManagerEmpty</div>
+                }
+                else
+                {
+                    @foreach (ToolDefinition tool in filtered)
+                    {
+                        bool isDisabled = disabledSet.Contains(tool.Name);
+                        bool requiresConfirm = confirmSet.Contains(tool.Name);
+                        Color cardBg = isDisabled ? AppColors.SurfaceSubtle : AppColors.SurfaceNormal;
+
+                        <CoreCard Background="@cardBg"
+                                  Padding="@($"{AppMeasures.Space.Px12}px")"
+                                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                                  BackdropFilter="none"
+                                  Shadow="none">
+                            <div class="tool-row-layout">
+                                <div class="hm-grow tool-meta">
+                                    <div class="hm-row">
+                                        <span class="tool-name @(isDisabled ? "is-disabled" : "")">@tool.Name</span>
+                                        <CoreChip Text="@tool.Category"
+                                                  Background="@AppColors.SurfaceStrong"
+                                                  TextColor="@AppColors.TextSecondary"
+                                                  PaddingX="8"
+                                                  PaddingY="2"
+                                                  FontSize="@AppMeasures.Font.XSmall" />
+                                        @if (tool.IsDestructive)
+                                        {
+                                            <CoreChip Text="@Strings.ToolMutatesBadge"
+                                                      Background="@AppColors.SurfaceStrong"
+                                                      TextColor="@AppColors.Warning"
+                                                      PaddingX="8"
+                                                      PaddingY="2"
+                                                      FontSize="@AppMeasures.Font.XSmall" />
+                                        }
+                                    </div>
+                                    <span class="hm-muted">@tool.Description</span>
+                                    <span class="hm-mono">@string.Format(Strings.ToolParamsCount, tool.Parameters.Count)</span>
+                                </div>
+
+                                <div class="hm-row tool-switches">
+                                    <CoreSwitch Checked="@(!isDisabled)"
+                                                CheckedChanged="@((bool enabled) => UpdateToolPolicy(Settings.DisabledToolNames, tool.Name, include: !enabled))"
+                                                Label="@(isDisabled ? Strings.ToolPolicyDisable : Strings.LabelEnabled)" />
+                                    <CoreSwitch Checked="@(requiresConfirm || !Settings.AutoExecuteTools.Value)"
+                                                Disabled="@(isDisabled || !Settings.AutoExecuteTools.Value)"
+                                                CheckedChanged="@((bool confirm) => UpdateToolPolicy(Settings.ConfirmToolNames, tool.Name, include: confirm))"
+                                                Label="@Strings.ToolPolicyConfirm" />
+                                </div>
+                            </div>
+                        </CoreCard>
+                    }
+                }
+            </div>
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    /// <summary>Controls whether the tool manager modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal via backdrop, Escape, or the header button.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    const string AllCategoryKey = "__all__";
+
+    string _searchQuery = string.Empty;
+    string _selectedCategory = AllCategoryKey;
+
+    List<ToolDefinition> FilterTools(IReadOnlyList<ToolDefinition> tools) =>
+        [.. tools.Where(tool =>
+        {
+            bool categoryMatch = string.Equals(_selectedCategory, AllCategoryKey, StringComparison.Ordinal) ||
+                string.Equals(tool.Category, _selectedCategory, StringComparison.OrdinalIgnoreCase);
+            if (!categoryMatch) return false;
+            if (string.IsNullOrWhiteSpace(_searchQuery)) return true;
+            string needle = _searchQuery.Trim();
+            return tool.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                tool.Description.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                tool.Category.Contains(needle, StringComparison.OrdinalIgnoreCase);
+        })];
+
+    static void HandleAutoExecuteChanged(bool value)
+    {
+        Settings.AutoExecuteTools.Value = value;
+        ApplicationServices.SaveSettings();
+    }
+
+    static void UpdateToolPolicy(Setting<string> setting, string toolName, bool include)
+    {
+        setting.Value = ModalPipeHelpers.SetMembership(setting.Value, toolName, include);
+        ApplicationServices.SaveSettings();
+    }
+
+    static void HandleResetPolicies()
+    {
+        Settings.DisabledToolNames.Value = string.Empty;
+        Settings.ConfirmToolNames.Value = string.Empty;
+        ApplicationServices.SaveSettings();
+    }
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+}

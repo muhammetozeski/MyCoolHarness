@@ -1,5 +1,7 @@
 using System.Text;
 using MyCoolHarness.MainProject.DataModels;
+using Polly;
+using Polly.Retry;
 
 namespace MyCoolHarness.MainProject.Services.Agent;
 
@@ -11,49 +13,64 @@ public sealed class RuleCatalogService
     const bool IsLogEnabled = true;
     const string WorkspaceAgentsFileName = "AGENTS.md";
     const char PathDelimiter = '|';
+    const int ReadRetryCount = 2;
+    const int ReadRetryDelayMs = 50;
 
     /// <summary>Shared process-wide rule catalog service instance.</summary>
     public static readonly RuleCatalogService Shared = new();
 
-    /// <summary>Builds a rule snapshot for <paramref name="workingDirectory"/> by reading the optional workspace <c>AGENTS.md</c> and all configured rule paths in place.</summary>
-    /// <param name="workingDirectory">Active workspace root directory used for automatic <c>AGENTS.md</c> discovery.</param>
-    /// <returns>Ordered rule entries alongside active enabled count and total estimated token budget.</returns>
-    public RuleCatalogSnapshot BuildSnapshot(string workingDirectory)
-    {
-        List<RuleFileEntry> entries = [];
-        HashSet<string> seenPaths = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> disabledPaths = new(SplitPaths(Settings.DisabledRuleFilePaths.Value), StringComparer.OrdinalIgnoreCase);
+    static readonly ResiliencePipeline FileReadRetryPipeline = BuildFileReadRetryPipeline();
+    static readonly IReadOnlyDictionary<string, string> EmptyErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        if (Settings.AutoLoadWorkspaceAgentsMd.Value && !string.IsNullOrWhiteSpace(workingDirectory))
+    IReadOnlyDictionary<string, string> _lastReadErrors = EmptyErrors;
+
+    /// <summary>Gets file path to error message mappings captured for existing rule files that failed to read during the most recent snapshot build.</summary>
+    public IReadOnlyDictionary<string, string> LastReadErrors => Volatile.Read(ref _lastReadErrors);
+
+    /// <summary>Builds a rule snapshot for <paramref name="workingDirectory"/> by reading the optional workspace <c>AGENTS.md</c> and all configured rule paths in place.</summary>
+    /// <param name="workingDirectory">Active workspace root directory used for automatic <c>AGENTS.md</c> discovery and relative rule resolution.</param>
+    /// <returns>Ordered rule entries alongside active enabled count and total estimated token budget.</returns>
+    public RuleCatalogSnapshot BuildSnapshot(string? workingDirectory)
+    {
+        string normalizedWorkingDir = NormalizePath(workingDirectory);
+        List<RuleFileEntry> entries = [];
+        Dictionary<string, string> readErrors = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> seenPaths = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> disabledPaths = new(SplitPaths(Settings.DisabledRuleFilePaths.Value, normalizedWorkingDir), StringComparer.OrdinalIgnoreCase);
+
+        if (Settings.AutoLoadWorkspaceAgentsMd.Value && normalizedWorkingDir.Length > 0)
         {
-            string workspaceAgentsPath = NormalizePath(Path.Combine(workingDirectory, WorkspaceAgentsFileName));
-            if (File.Exists(workspaceAgentsPath) && seenPaths.Add(workspaceAgentsPath))
+            string workspaceAgentsPath = ResolveRulePath(Path.Combine(normalizedWorkingDir, WorkspaceAgentsFileName), normalizedWorkingDir);
+            if (workspaceAgentsPath.Length > 0 && File.Exists(workspaceAgentsPath) && seenPaths.Add(workspaceAgentsPath))
             {
-                entries.Add(LoadRuleEntry(workspaceAgentsPath, isWorkspaceAuto: true, isEnabled: !disabledPaths.Contains(workspaceAgentsPath)));
+                entries.Add(LoadRuleEntry(workspaceAgentsPath, isWorkspaceAuto: true, isEnabled: !disabledPaths.Contains(workspaceAgentsPath), readErrors));
             }
         }
 
-        foreach (string rulePath in SplitPaths(Settings.RuleFilePaths.Value))
+        foreach (string rulePath in SplitPaths(Settings.RuleFilePaths.Value, normalizedWorkingDir))
         {
             if (!seenPaths.Add(rulePath))
             {
                 continue;
             }
 
-            entries.Add(LoadRuleEntry(rulePath, isWorkspaceAuto: false, isEnabled: !disabledPaths.Contains(rulePath)));
+            entries.Add(LoadRuleEntry(rulePath, isWorkspaceAuto: false, isEnabled: !disabledPaths.Contains(rulePath), readErrors));
         }
 
-        int activeEnabledCount = entries.Count(static entry => entry.IsEnabled && entry.Exists);
-        int totalEstimatedTokens = entries.Where(static entry => entry.IsEnabled && entry.Exists).Sum(static entry => entry.EstimatedTokens);
-        return new RuleCatalogSnapshot(workingDirectory ?? string.Empty, entries, activeEnabledCount, totalEstimatedTokens);
+        Volatile.Write(ref _lastReadErrors, readErrors.Count == 0 ? EmptyErrors : readErrors);
+
+        int activeEnabledCount = entries.Count(entry => entry.IsEnabled && entry.Exists && !readErrors.ContainsKey(entry.FullPath));
+        int totalEstimatedTokens = entries.Where(entry => entry.IsEnabled && entry.Exists && !readErrors.ContainsKey(entry.FullPath)).Sum(static entry => entry.EstimatedTokens);
+        return new RuleCatalogSnapshot(normalizedWorkingDir, entries, activeEnabledCount, totalEstimatedTokens);
     }
 
     /// <summary>Appends one or more unique rule file paths to <see cref="Settings.RuleFilePaths"/> and persists settings.</summary>
-    /// <param name="paths">Absolute or relative rule file paths to register in place.</param>
-    public void AddRuleFiles(IEnumerable<string> paths)
+    /// <param name="paths">Fully qualified rule file paths, or relative paths resolved against <paramref name="workingDirectory"/>.</param>
+    /// <param name="workingDirectory">Optional workspace root directory used to resolve relative paths without reading <c>Environment.CurrentDirectory</c>.</param>
+    public void AddRuleFiles(IEnumerable<string> paths, string? workingDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        List<string> current = SplitPaths(Settings.RuleFilePaths.Value);
+        List<string> current = SplitPaths(Settings.RuleFilePaths.Value, workingDirectory);
         HashSet<string> existing = new(current, StringComparer.OrdinalIgnoreCase);
         bool changed = false;
 
@@ -64,8 +81,8 @@ public sealed class RuleCatalogService
                 continue;
             }
 
-            string normalized = NormalizePath(rawPath);
-            if (existing.Add(normalized))
+            string normalized = ResolveRulePath(rawPath, workingDirectory);
+            if (normalized.Length > 0 && existing.Add(normalized))
             {
                 current.Add(normalized);
                 changed = true;
@@ -77,25 +94,26 @@ public sealed class RuleCatalogService
             return;
         }
 
-        Settings.RuleFilePaths.Value = JoinPaths(current);
+        Settings.RuleFilePaths.Value = JoinPaths(current, workingDirectory);
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
         Log($"[INFO] Updated RuleFilePaths ({current.Count} configured).", isRun: IsLogEnabled);
     }
 
     /// <summary>Removes a configured rule file path from <see cref="Settings.RuleFilePaths"/> and <see cref="Settings.DisabledRuleFilePaths"/>.</summary>
     /// <param name="fullPath">Rule file path to remove.</param>
-    public void RemoveRuleFile(string fullPath)
+    /// <param name="workingDirectory">Optional workspace root directory used to resolve relative paths.</param>
+    public void RemoveRuleFile(string? fullPath, string? workingDirectory = null)
     {
-        if (string.IsNullOrWhiteSpace(fullPath))
+        string normalized = ResolveRulePath(fullPath, workingDirectory);
+        if (normalized.Length == 0)
         {
             return;
         }
 
-        string normalized = NormalizePath(fullPath);
-        List<string> configured = SplitPaths(Settings.RuleFilePaths.Value);
+        List<string> configured = SplitPaths(Settings.RuleFilePaths.Value, workingDirectory);
         int removedConfigured = configured.RemoveAll(path => string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase));
 
-        List<string> disabled = SplitPaths(Settings.DisabledRuleFilePaths.Value);
+        List<string> disabled = SplitPaths(Settings.DisabledRuleFilePaths.Value, workingDirectory);
         int removedDisabled = disabled.RemoveAll(path => string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase));
 
         if (removedConfigured == 0 && removedDisabled == 0)
@@ -103,8 +121,8 @@ public sealed class RuleCatalogService
             return;
         }
 
-        Settings.RuleFilePaths.Value = JoinPaths(configured);
-        Settings.DisabledRuleFilePaths.Value = JoinPaths(disabled);
+        Settings.RuleFilePaths.Value = JoinPaths(configured, workingDirectory);
+        Settings.DisabledRuleFilePaths.Value = JoinPaths(disabled, workingDirectory);
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
         Log($"[INFO] Removed rule path '{normalized}'.", isRun: IsLogEnabled);
     }
@@ -112,15 +130,21 @@ public sealed class RuleCatalogService
     /// <summary>Shifts a configured rule file's priority order within <see cref="Settings.RuleFilePaths"/> by <paramref name="delta"/> positions.</summary>
     /// <param name="fullPath">Rule file path to reorder.</param>
     /// <param name="delta">Relative index offset (negative moves earlier, positive moves later).</param>
-    public void MoveRuleFile(string fullPath, int delta)
+    /// <param name="workingDirectory">Optional workspace root directory used to resolve relative paths.</param>
+    public void MoveRuleFile(string? fullPath, int delta, string? workingDirectory = null)
     {
-        if (string.IsNullOrWhiteSpace(fullPath) || delta == 0)
+        if (delta == 0)
         {
             return;
         }
 
-        string normalized = NormalizePath(fullPath);
-        List<string> configured = SplitPaths(Settings.RuleFilePaths.Value);
+        string normalized = ResolveRulePath(fullPath, workingDirectory);
+        if (normalized.Length == 0)
+        {
+            return;
+        }
+
+        List<string> configured = SplitPaths(Settings.RuleFilePaths.Value, workingDirectory);
         int index = configured.FindIndex(path => string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase));
         if (index < 0)
         {
@@ -137,30 +161,26 @@ public sealed class RuleCatalogService
         configured.RemoveAt(index);
         configured.Insert(targetIndex, item);
 
-        Settings.RuleFilePaths.Value = JoinPaths(configured);
+        Settings.RuleFilePaths.Value = JoinPaths(configured, workingDirectory);
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
     }
 
     /// <summary>Enables or disables a rule file by updating <see cref="Settings.DisabledRuleFilePaths"/> and saving settings.</summary>
     /// <param name="fullPath">Target rule file path.</param>
     /// <param name="enabled">True to include the rule in prompts; false to disable it.</param>
-    public void SetRuleEnabled(string fullPath, bool enabled)
+    /// <param name="workingDirectory">Optional workspace root directory used to resolve relative paths.</param>
+    public void SetRuleEnabled(string? fullPath, bool enabled, string? workingDirectory = null)
     {
-        if (string.IsNullOrWhiteSpace(fullPath))
+        string normalized = ResolveRulePath(fullPath, workingDirectory);
+        if (normalized.Length == 0)
         {
             return;
         }
 
-        string normalized = NormalizePath(fullPath);
-        List<string> disabled = SplitPaths(Settings.DisabledRuleFilePaths.Value);
+        List<string> disabled = SplitPaths(Settings.DisabledRuleFilePaths.Value, workingDirectory);
         bool currentlyDisabled = disabled.Any(path => string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase));
 
-        if (enabled && !currentlyDisabled)
-        {
-            return;
-        }
-
-        if (!enabled && currentlyDisabled)
+        if (enabled == !currentlyDisabled)
         {
             return;
         }
@@ -174,7 +194,7 @@ public sealed class RuleCatalogService
             disabled.Add(normalized);
         }
 
-        Settings.DisabledRuleFilePaths.Value = JoinPaths(disabled);
+        Settings.DisabledRuleFilePaths.Value = JoinPaths(disabled, workingDirectory);
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
     }
 
@@ -191,7 +211,113 @@ public sealed class RuleCatalogService
         SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
     }
 
-    static RuleFileEntry LoadRuleEntry(string fullPath, bool isWorkspaceAuto, bool isEnabled)
+    /// <summary>Resolves a rule or catalog path to a normalized fully qualified path using <paramref name="workingDirectory"/> for relative inputs.</summary>
+    /// <param name="rawPath">Candidate absolute or relative filesystem path.</param>
+    /// <param name="workingDirectory">Explicit base directory used only when <paramref name="rawPath"/> is relative; never falls back to <c>Environment.CurrentDirectory</c>.</param>
+    /// <returns>Normalized absolute path without a trailing separator, or an empty string when invalid or relative without a valid base directory.</returns>
+    public static string ResolveRulePath(string? rawPath, string? workingDirectory = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = rawPath.Trim();
+        if (Path.IsPathFullyQualified(trimmed))
+        {
+            return NormalizePath(trimmed);
+        }
+
+        string normalizedBase = NormalizePath(workingDirectory);
+        if (normalizedBase.Length == 0)
+        {
+            Log($"[WARN] Rejected relative path '{trimmed}' because no fully qualified base directory was supplied.", LogLevel.Warning, isRun: IsLogEnabled);
+            return string.Empty;
+        }
+
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed, normalizedBase));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log($"[WARN] Invalid path '{trimmed}' relative to '{normalizedBase}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return string.Empty;
+        }
+    }
+
+    internal static string ReadTextWithRetry(string fullPath) =>
+        FileReadRetryPipeline.Execute(static path => File.ReadAllText(path, Encoding.UTF8), fullPath);
+
+    internal static List<string> SplitPaths(string? raw, string? baseDirectory = null)
+    {
+        List<string> result = [];
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return result;
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in raw.Split(PathDelimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string normalized = ResolveRulePath(token, baseDirectory);
+            if (normalized.Length > 0 && seen.Add(normalized))
+            {
+                result.Add(normalized);
+            }
+        }
+
+        return result;
+    }
+
+    internal static string JoinPaths(IEnumerable<string> paths, string? baseDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        List<string> ordered = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            string normalized = ResolveRulePath(path, baseDirectory);
+            if (normalized.Length > 0 && seen.Add(normalized))
+            {
+                ordered.Add(normalized);
+            }
+        }
+
+        return string.Join(PathDelimiter, ordered);
+    }
+
+    internal static string NormalizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = path.Trim();
+        if (!Path.IsPathFullyQualified(trimmed))
+        {
+            Log($"[WARN] Rejected non-fully-qualified path '{trimmed}'.", LogLevel.Warning, isRun: IsLogEnabled);
+            return string.Empty;
+        }
+
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log($"[WARN] Invalid path '{trimmed}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return string.Empty;
+        }
+    }
+
+    static RuleFileEntry LoadRuleEntry(string fullPath, bool isWorkspaceAuto, bool isEnabled, Dictionary<string, string> readErrors)
     {
         string displayName = BuildDisplayName(fullPath);
         bool exists = File.Exists(fullPath);
@@ -201,12 +327,17 @@ public sealed class RuleCatalogService
         {
             try
             {
-                content = File.ReadAllText(fullPath, Encoding.UTF8);
+                content = ReadTextWithRetry(fullPath);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                Log($"[WARN] Rule file '{fullPath}' disappeared before read completed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+                exists = false;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log($"[WARN] Could not read rule file '{fullPath}': {ex.Message}", isRun: IsLogEnabled);
-                exists = false;
+                Log($"[ERROR] Could not read existing rule file '{fullPath}': {ex.Message}", LogLevel.Error, isRun: IsLogEnabled);
+                readErrors[fullPath] = ex.Message;
             }
         }
 
@@ -228,63 +359,16 @@ public sealed class RuleCatalogService
         return string.IsNullOrWhiteSpace(parentName) ? fileName : $"{parentName}/{fileName}";
     }
 
-    internal static List<string> SplitPaths(string raw)
-    {
-        List<string> result = [];
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return result;
-        }
-
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string token in raw.Split(PathDelimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            string normalized = NormalizePath(token);
-            if (normalized.Length > 0 && seen.Add(normalized))
+    static ResiliencePipeline BuildFileReadRetryPipeline() =>
+        new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
             {
-                result.Add(normalized);
-            }
-        }
-
-        return result;
-    }
-
-    internal static string JoinPaths(IEnumerable<string> paths)
-    {
-        List<string> ordered = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in paths)
-        {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                continue;
-            }
-
-            string normalized = NormalizePath(path);
-            if (seen.Add(normalized))
-            {
-                ordered.Add(normalized);
-            }
-        }
-
-        return string.Join(PathDelimiter, ordered);
-    }
-
-    internal static string NormalizePath(string path)
-    {
-        string trimmed = path.Trim();
-        if (trimmed.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return trimmed;
-        }
-    }
+                MaxRetryAttempts = ReadRetryCount,
+                Delay = TimeSpan.FromMilliseconds(ReadRetryDelayMs),
+                BackoffType = DelayBackoffType.Exponential,
+                UseJitter = true,
+                ShouldHandle = static args => ValueTask.FromResult(
+                    args.Outcome.Exception is IOException and not FileNotFoundException and not DirectoryNotFoundException)
+            })
+            .Build();
 }

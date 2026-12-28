@@ -1,5 +1,6 @@
 #if WINDOWS
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.Web.WebView2.Core;
 using MyCoolHarness.MainProject.DataModels;
@@ -13,6 +14,11 @@ namespace MyCoolHarness.Platforms.Windows;
 public static class AiStudioWebViewHost
 {
     const bool IsLogEnabled = true;
+    const int VisibilityTimeoutSeconds = 5;
+    const int CloseWindowTimeoutSeconds = 5;
+    const int EnvironmentInitRetryCount = 2;
+    const int EnvironmentInitAttemptTimeoutSeconds = 20;
+    const int EnvironmentInitTotalTimeoutSeconds = 60;
     const string DefaultAiStudioUrl = "https://aistudio.google.com/prompts/new_chat";
     const string StealthBrowserArgs =
         "--disable-blink-features=AutomationControlled " +
@@ -98,27 +104,21 @@ public static class AiStudioWebViewHost
 
         if (Sessions.TryGetValue(sessionId, out SessionWindowEntry? existing) && existing.HasCoreWebView && !existing.IsClosed)
         {
-            if (!string.IsNullOrWhiteSpace(initialUrl) &&
-                !string.Equals(existing.CurrentUrl, AiStudioSessionWindow.ResolveTargetUrl(initialUrl), StringComparison.Ordinal))
-            {
-                await AiStudioSessionWindow.NavigateAsync(existing, initialUrl, ct);
-            }
-
-            return await GetStatusAsync(sessionId, ct);
+            return await EnsureExistingSessionUrlAndStatusAsync(existing, sessionId, initialUrl, ct).WaitAsync(ct);
         }
 
-        await SessionCreationLock.WaitAsync(ct);
+        await SessionCreationLock.WaitAsync(ct).WaitAsync(ct);
         try
         {
             if (Sessions.TryGetValue(sessionId, out existing) && existing.HasCoreWebView && !existing.IsClosed)
             {
-                return await GetStatusAsync(sessionId, ct);
+                return await EnsureExistingSessionUrlAndStatusAsync(existing, sessionId, initialUrl, ct).WaitAsync(ct);
             }
 
             DispatcherQueue queue = MainUiDispatcherQueue
                 ?? FramelessWindowHost.MainDispatcherQueue
                 ?? throw new InvalidOperationException("Main WinUI dispatcher queue is not ready.");
-            CoreWebView2Environment environment = await EnsureSharedEnvironmentAsync(queue, ct);
+            CoreWebView2Environment environment = await EnsureSharedEnvironmentAsync(queue, ct).WaitAsync(ct);
             SessionWindowEntry created = await AiStudioSessionWindow.CreateAndInitializeAsync(
                 sessionId,
                 initialUrl ?? DefaultAiStudioUrl,
@@ -130,10 +130,14 @@ public static class AiStudioWebViewHost
                     Sessions.TryRemove(closedEntry.SessionId, out _);
                     LastStatuses.TryRemove(closedEntry.SessionId, out _);
                 },
-                ct);
+                ct).WaitAsync(ct);
 
             Sessions[sessionId] = created;
-            return await GetStatusAsync(sessionId, ct);
+            return await GetStatusAsync(sessionId, ct).WaitAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -159,28 +163,25 @@ public static class AiStudioWebViewHost
             return;
         }
 
-        await AiStudioSessionWindow.RunOnDispatcherAsync(entry.HostDispatcherQueue, () =>
+        using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(VisibilityTimeoutSeconds));
+        bool applied = await AiStudioSessionWindow.RunOnDispatcherAsync(
+            entry.HostDispatcherQueue,
+            () => Task.FromResult(visible ? AiStudioSessionWindow.ApplyVisible(entry) : AiStudioSessionWindow.ApplyStealthHidden(entry)),
+            timeoutCts.Token).WaitAsync(timeoutCts.Token);
+
+        if (!applied)
         {
-            if (visible)
-            {
-                AiStudioSessionWindow.ApplyVisible(entry);
-            }
-            else
-            {
-                AiStudioSessionWindow.ApplyStealthHidden(entry);
-            }
+            Log($"[AiStudioWebViewHost] Window visibility change (visible={visible}) did not complete cleanly for '{sessionId}'.", LogLevel.Warning, isRun: IsLogEnabled);
+        }
 
-            return Task.FromResult(true);
-        });
-
-        _ = await GetStatusAsync(sessionId, CancellationToken.None);
+        _ = await GetStatusAsync(sessionId, timeoutCts.Token).WaitAsync(timeoutCts.Token);
     }
 
     /// <summary>Evaluates JavaScript in the session window via CDP <c>Runtime.evaluate</c> with promise awaiting.</summary>
     /// <param name="sessionId">Harness session identifier.</param>
     /// <param name="jsExpression">JavaScript code to run.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Result string or JSON text, or null when missing or failed.</returns>
+    /// <returns>Result string or JSON text, or null when the session window is absent or JS evaluates to null/undefined.</returns>
     public static async Task<string?> EvaluateScriptAsync(string sessionId, string jsExpression, CancellationToken ct = default)
     {
         if (!Sessions.TryGetValue(sessionId, out SessionWindowEntry? entry) ||
@@ -192,18 +193,22 @@ public static class AiStudioWebViewHost
 
         try
         {
-            return await AiStudioSessionWindow.EvaluateCdpRuntimeAsync(entry, jsExpression, true, ct);
+            return await AiStudioSessionWindow.EvaluateCdpRuntimeAsync(entry, jsExpression, true, ct).WaitAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             Log($"[AiStudioWebViewHost] EvaluateScriptAsync failed for '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
-            return null;
+            throw;
         }
     }
 
     /// <summary>Uploads local disk files into the session's AI Studio prompt via CDP <c>DOM.setFileInputFiles</c>.</summary>
     /// <param name="sessionId">Harness session identifier.</param>
-    /// <param name="filePaths">Absolute local file paths to attach.</param>
+    /// <param name="filePaths">Fully qualified local file paths to attach.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Verified upload outcome.</returns>
     public static Task<AiStudioFileUploadResult> UploadDiskFilesAsync(string sessionId, string[] filePaths, CancellationToken ct = default)
@@ -215,7 +220,7 @@ public static class AiStudioWebViewHost
             return Task.FromResult(new AiStudioFileUploadResult(false, 0, "AI Studio session window is not open."));
         }
 
-        return AiStudioCdpUploader.UploadDiskFilesAsync(entry, filePaths, ct);
+        return AiStudioCdpUploader.UploadDiskFilesAsync(entry, filePaths, ct).WaitAsync(ct);
     }
 
     /// <summary>Queries readiness, authentication state, URL, and visibility for a session window.</summary>
@@ -231,15 +236,27 @@ public static class AiStudioWebViewHost
             return CreateIdleStatus("AI Studio session window is not opened yet.");
         }
 
-        bool isAuthenticated = false;
+        bool isAuthenticated;
         try
         {
-            string? authResult = await AiStudioSessionWindow.EvaluateCdpRuntimeAsync(entry, DetectAuthJs, false, ct);
+            string? authResult = await AiStudioSessionWindow.EvaluateCdpRuntimeAsync(entry, DetectAuthJs, false, ct).WaitAsync(ct);
             isAuthenticated = string.Equals(authResult, "true", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            Log($"[AiStudioWebViewHost] Auth check warning on '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            Log($"[AiStudioWebViewHost] Auth check failed on '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            bool preservedAuth = LastStatuses.TryGetValue(sessionId, out AiStudioBridgeStatus? known) && known.IsAuthenticated;
+            return new AiStudioBridgeStatus(
+                true,
+                preservedAuth,
+                entry.CurrentUrl,
+                entry.IsVisible,
+                entry.BrowserIdentityId,
+                $"AI Studio status check failed: {ex.Message}");
         }
 
         string detail = isAuthenticated
@@ -264,7 +281,7 @@ public static class AiStudioWebViewHost
         LastStatuses.TryRemove(sessionId, out _);
         if (Sessions.TryRemove(sessionId, out SessionWindowEntry? entry))
         {
-            await AiStudioSessionWindow.CloseEntryAsync(entry);
+            await AiStudioSessionWindow.CloseEntryAsync(entry).WaitAsync(TimeSpan.FromSeconds(CloseWindowTimeoutSeconds));
         }
     }
 
@@ -277,7 +294,7 @@ public static class AiStudioWebViewHost
         LastStatuses.Clear();
         foreach (SessionWindowEntry entry in entries)
         {
-            await AiStudioSessionWindow.CloseEntryAsync(entry);
+            await AiStudioSessionWindow.CloseEntryAsync(entry).WaitAsync(TimeSpan.FromSeconds(CloseWindowTimeoutSeconds));
         }
     }
 
@@ -291,8 +308,30 @@ public static class AiStudioWebViewHost
         {
             entry.IsClosed = true;
             entry.HasCoreWebView = false;
-            try { entry.Window?.Close(); } catch { }
+            try
+            {
+                entry.Window?.Close();
+            }
+            catch (Exception ex)
+            {
+                Log($"[AiStudioWebViewHost] Failed closing session window '{entry.SessionId}' during teardown: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            }
         }
+    }
+
+    static async Task<AiStudioBridgeStatus> EnsureExistingSessionUrlAndStatusAsync(
+        SessionWindowEntry existing,
+        string sessionId,
+        string? initialUrl,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(initialUrl) &&
+            !string.Equals(existing.CurrentUrl, AiStudioSessionWindow.ResolveTargetUrl(initialUrl), StringComparison.Ordinal))
+        {
+            await AiStudioSessionWindow.NavigateAsync(existing, initialUrl, ct).WaitAsync(ct);
+        }
+
+        return await GetStatusAsync(sessionId, ct).WaitAsync(ct);
     }
 
     static async Task<CoreWebView2Environment> EnsureSharedEnvironmentAsync(DispatcherQueue queue, CancellationToken ct)
@@ -302,7 +341,7 @@ public static class AiStudioWebViewHost
             return SharedEnvironment;
         }
 
-        await EnvironmentLock.WaitAsync(ct);
+        await EnvironmentLock.WaitAsync(ct).WaitAsync(ct);
         try
         {
             if (SharedEnvironment is not null)
@@ -312,20 +351,26 @@ public static class AiStudioWebViewHost
 
             ClearWebView2ProcessEnvironmentVariables();
             Directory.CreateDirectory(AppPaths.AiStudioBrowserProfileDirectory);
-            CoreWebView2Environment created = await AiStudioSessionWindow.RunOnDispatcherAsync(queue, async () =>
-            {
-                CoreWebView2EnvironmentOptions options = new()
+            CoreWebView2Environment created = await Resilience.ExecuteResilientlyAsync(
+                token => AiStudioSessionWindow.RunOnDispatcherAsync(queue, async () =>
                 {
-                    AdditionalBrowserArguments = StealthBrowserArgs,
-                    AreBrowserExtensionsEnabled = false,
-                    EnableTrackingPrevention = false,
-                    ExclusiveUserDataFolderAccess = false
-                };
-                return await CoreWebView2Environment.CreateWithOptionsAsync(
-                    null,
-                    AppPaths.AiStudioBrowserProfileDirectory,
-                    options).AsTask().WaitAsync(ct);
-            }, ct);
+                    CoreWebView2EnvironmentOptions options = new()
+                    {
+                        AdditionalBrowserArguments = StealthBrowserArgs,
+                        AreBrowserExtensionsEnabled = false,
+                        EnableTrackingPrevention = false,
+                        ExclusiveUserDataFolderAccess = false
+                    };
+                    return await CoreWebView2Environment.CreateWithOptionsAsync(
+                        null,
+                        AppPaths.AiStudioBrowserProfileDirectory,
+                        options).AsTask().WaitAsync(token);
+                }, token).WaitAsync(token),
+                IsTransientEnvironmentError,
+                cancellationToken: ct,
+                retryCount: EnvironmentInitRetryCount,
+                attemptTimeout: TimeSpan.FromSeconds(EnvironmentInitAttemptTimeoutSeconds),
+                totalTimeout: TimeSpan.FromSeconds(EnvironmentInitTotalTimeoutSeconds)).WaitAsync(ct);
 
             SharedEnvironment = created;
             Log($"[AiStudioWebViewHost] Created shared CoreWebView2Environment at '{AppPaths.AiStudioBrowserProfileDirectory}'.", isRun: IsLogEnabled);
@@ -336,6 +381,9 @@ public static class AiStudioWebViewHost
             EnvironmentLock.Release();
         }
     }
+
+    static bool IsTransientEnvironmentError(Exception ex) =>
+        ex is IOException or TimeoutException or COMException;
 
     static AiStudioBridgeStatus CreateIdleStatus(string message) =>
         new(false, false, string.Empty, false, BrowserIdentityCatalog.GetById(Settings.AiStudioBrowserIdentity.Value).Id, message);

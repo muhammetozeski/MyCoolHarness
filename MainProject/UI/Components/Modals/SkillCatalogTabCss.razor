@@ -1,0 +1,76 @@
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+}
+
+<style>
+    .skill-tab-root {
+        min-height: 0;
+    }
+
+    .skill-create-form,
+    .skill-section,
+    .skill-dir-list,
+    .skill-list,
+    .skill-dir-meta,
+    .skill-entry-meta {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px6)px;
+    }
+
+    .skill-section {
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .skill-group-header {
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textPrimary;
+    }
+
+    .skill-entry-layout {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px10)px;
+    }
+
+    .skill-name {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+    }
+
+    .skill-name.is-excluded {
+        color: @textMuted;
+        text-decoration: line-through;
+    }
+
+    .skill-entry-actions {
+        flex-shrink: 0;
+    }
+
+    .skill-mini-btn {
+        background: @surfaceStrong;
+        color: @textPrimary;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        cursor: pointer;
+    }
+
+    .skill-mini-btn:disabled {
+        color: @textMuted;
+        cursor: not-allowed;
+    }
+
+    .skill-mini-btn.is-danger {
+        color: @error;
+    }
+</style>

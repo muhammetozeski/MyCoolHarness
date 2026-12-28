@@ -1,0 +1,187 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string accent = AppColors.Accent.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+    string surfaceUser = AppColors.SurfaceElevated.ToRgbaHex(true);
+    string surfaceAssistant = AppColors.SurfaceNormal.ToRgbaHex(true);
+    string surfaceSystem = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string textDanger = AppColors.TextDanger.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+}
+
+<style>
+    .msg-card {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px10)px;
+        padding: @(AppMeasures.Space.Px14)px @(AppMeasures.Space.Px16)px;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        background: @surfaceAssistant;
+        box-sizing: border-box;
+    }
+
+    .msg-card.role-user {
+        background: @surfaceUser;
+        border-left: @(AppMeasures.Border.Thick)px solid @primary;
+    }
+
+    .msg-card.role-assistant {
+        background: @surfaceAssistant;
+        border-left: @(AppMeasures.Border.Thick)px solid @accent;
+    }
+
+    .msg-card.role-system,
+    .msg-card.role-tool {
+        background: @surfaceSystem;
+    }
+
+    .msg-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .msg-header-left {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+    }
+
+    .msg-role-badge {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        text-transform: uppercase;
+        letter-spacing: @(AppMeasures.Tracking.Normal)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Pill)px;
+        background: @surfaceStrong;
+        color: @textPrimary;
+    }
+
+    .msg-role-badge.role-user {
+        border: @(AppMeasures.Border.Thin)px solid @primary;
+    }
+
+    .msg-role-badge.role-assistant {
+        border: @(AppMeasures.Border.Thin)px solid @accent;
+    }
+
+    .msg-timestamp {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+    }
+
+    .msg-streaming-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textSecondary;
+    }
+
+    .msg-header-actions {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .msg-action-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+    }
+
+    .msg-action-btn:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .msg-attachments {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .msg-image-frame {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+        max-width: @(AppMeasures.Size.Px220)px;
+        padding: @(AppMeasures.Space.Px6)px;
+        background: @surfaceStrong;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        border-radius: @(AppMeasures.Radius.Small)px;
+    }
+
+    .msg-image-preview {
+        max-width: @(AppMeasures.Size.Px200)px;
+        max-height: @(AppMeasures.Size.Px140)px;
+        object-fit: cover;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        display: block;
+    }
+
+    .msg-image-caption {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .msg-plain-text {
+        font-size: @(AppMeasures.Font.Normal)px;
+        line-height: @AppMeasures.LineHeight.Relaxed;
+        color: @textPrimary;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+    }
+
+    .msg-tool-list {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .msg-error-banner {
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px12)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        border: @(AppMeasures.Border.Thin)px solid @error;
+        background: @surfaceStrong;
+        color: @textDanger;
+        font-size: @(AppMeasures.Font.Small)px;
+        word-break: break-word;
+        user-select: text;
+    }
+
+    .msg-footer {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+        padding-top: @(AppMeasures.Space.Px6)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .msg-usage-text {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        font-family: @AppMeasures.Font.MonoStack;
+    }
+</style>

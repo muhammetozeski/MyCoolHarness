@@ -1,0 +1,135 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+}
+
+<style>
+    .onboarding-shell {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: @(AppMeasures.Space.Px28)px @(AppMeasures.Space.Px24)px;
+        overflow-y: auto;
+        box-sizing: border-box;
+    }
+
+    .onboarding-inner {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px24)px;
+        width: @(AppMeasures.Percent.Full)%;
+        max-width: 1020px;
+    }
+
+    .onboarding-hero {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+        text-align: center;
+    }
+
+    .onboarding-title {
+        margin: 0;
+        font-size: @(AppMeasures.Font.Title)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        color: @textPrimary;
+        line-height: @AppMeasures.LineHeight.Tight;
+    }
+
+    .onboarding-subtitle {
+        margin: 0;
+        font-size: @(AppMeasures.Font.Normal)px;
+        color: @textSecondary;
+        line-height: @AppMeasures.LineHeight.Normal;
+    }
+
+    .onboarding-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: @(AppMeasures.Space.Px16)px;
+    }
+
+    .onboarding-card {
+        height: @(AppMeasures.Percent.Full)%;
+    }
+
+    .onboarding-card-body {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px12)px;
+        height: @(AppMeasures.Percent.Full)%;
+    }
+
+    .onboarding-card-header {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .onboarding-card-icon {
+        font-size: @(AppMeasures.Font.Large)px;
+        flex-shrink: 0;
+    }
+
+    .onboarding-card-title {
+        font-size: @(AppMeasures.Font.Medium)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+    }
+
+    .onboarding-card-desc {
+        margin: 0;
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textSecondary;
+        line-height: @AppMeasures.LineHeight.Normal;
+    }
+
+    .onboarding-path-preview {
+        font-family: @AppMeasures.Font.MonoStack;
+        color: @textMuted;
+        word-break: break-all;
+    }
+
+    .onboarding-chip-list {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px6)px;
+    }
+
+    .onboarding-prompt-chip {
+        text-align: left;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px10)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Small)px;
+        line-height: @AppMeasures.LineHeight.Snug;
+    }
+
+    .onboarding-prompt-chip:hover {
+        background: @controlHover;
+        border-color: @primary;
+    }
+
+    .onboarding-card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px8)px;
+        margin-top: auto;
+    }
+
+    .onboarding-btn {
+        font-size: @(AppMeasures.Font.Small)px;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px12)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+    }
+</style>

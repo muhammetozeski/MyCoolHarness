@@ -1,0 +1,274 @@
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Providers
+@inherits HarnessComponentBase
+<ProvidersSettingsTabCss />
+
+<div class="hm-shell providers-tab-root">
+    <div class="hm-scroll">
+        <CoreCard Background="@AppColors.SurfaceNormal" Padding="@($"{AppMeasures.Space.Px14}px")" BorderRadius="@($"{AppMeasures.Radius.Medium}px")" BackdropFilter="none" Shadow="none">
+            <div class="providers-card-stack">
+                <div class="hm-row-between">
+                    <h4 class="hm-section-title">@Strings.SettingsAiStudioSection</h4>
+                    <div class="hm-row">
+                        <CoreChip Text="@GetBrowserAuthLabel()" Background="@(_aiStatus?.IsAuthenticated == true ? AppColors.SuccessDark : AppColors.SurfaceStrong)" TextColor="@(_aiStatus?.IsAuthenticated == true ? AppColors.TextOnSuccess : AppColors.TextSecondary)" PaddingX="8" PaddingY="3" FontSize="@AppMeasures.Font.XSmall" />
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="providers-btn-compact" OnClick="RefreshAiStudioStatusAsync">@Strings.ButtonRefresh</CoreButton>
+                    </div>
+                </div>
+
+                @if (_aiStatus is not null && (!string.IsNullOrWhiteSpace(_aiStatus.CurrentUrl) || !string.IsNullOrWhiteSpace(_aiStatus.DiagnosticMessage)))
+                {
+                    <div class="hm-banner">
+                        @if (!string.IsNullOrWhiteSpace(_aiStatus.CurrentUrl))
+                        {
+                            <div class="hm-mono providers-url-text">@_aiStatus.CurrentUrl</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_aiStatus.DiagnosticMessage))
+                        {
+                            <div class="hm-muted">@_aiStatus.DiagnosticMessage</div>
+                        }
+                    </div>
+                }
+
+                <div class="hm-row">
+                    <PrimaryButton OnClick="ToggleAiStudioWindowAsync" Disabled="@_aiBusy">
+                        @(_aiStatus?.IsWindowVisible == true ? string.Format(Strings.LabelHideTarget, Strings.ProviderOpenAiStudio) : string.Format(Strings.LabelShowTarget, Strings.ProviderOpenAiStudio))
+                    </PrimaryButton>
+                    @if (_aiBusy)
+                    {
+                        <CoreSpinner SizePx="20" BorderWidthPx="2" />
+                    }
+                </div>
+
+                <CoreSwitch Checked="@Settings.AiStudioInPrivate.Value"
+                            CheckedChanged="@(v => SaveBool(Settings.AiStudioInPrivate, v))"
+                            Label="@Strings.SettingsAiStudioInPrivate"
+                            Description="@Strings.SettingsAiStudioInPrivateDesc" />
+
+                <CoreSwitch Checked="@Settings.AiStudioShowWindowByDefault.Value"
+                            CheckedChanged="@(v => SaveBool(Settings.AiStudioShowWindowByDefault, v))"
+                            Label="@Strings.SettingsAiStudioShowWindow"
+                            Description="@Strings.SettingsAiStudioShowWindowDesc" />
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsBrowserIdentity</span>
+                    <CoreSelect Value="@Settings.AiStudioBrowserIdentity.Value"
+                                ValueChanged="HandleBrowserIdentityChanged">
+                        @foreach (BrowserIdentityProfile profile in BrowserIdentityCatalog.GetAll())
+                        {
+                            <option value="@profile.Id">@profile.DisplayName</option>
+                        }
+                    </CoreSelect>
+                </div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal" Padding="@($"{AppMeasures.Space.Px14}px")" BorderRadius="@($"{AppMeasures.Radius.Medium}px")" BackdropFilter="none" Shadow="none">
+            <div class="providers-card-stack">
+                <div class="hm-row-between">
+                    <h4 class="hm-section-title">@Strings.SettingsGeminiApiSection</h4>
+                    <CoreChip Text="@(HasSavedApiKey ? Strings.SettingsGeminiApiKeySaved : Strings.SettingsGeminiApiKeyMissing)" Background="@(HasSavedApiKey ? AppColors.SuccessDark : AppColors.SurfaceStrong)" TextColor="@(HasSavedApiKey ? AppColors.TextOnSuccess : AppColors.Warning)" PaddingX="8" PaddingY="3" FontSize="@AppMeasures.Font.XSmall" />
+                </div>
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsGeminiApiKey</span>
+                    <div class="hm-row">
+                        <div class="hm-grow hm-field">
+                            <CoreInput Type="password" Placeholder="@Strings.SettingsGeminiApiKeyPlaceholder" @bind-Value="_apiKeyDraft" />
+                        </div>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="providers-btn-compact" Disabled="@string.IsNullOrWhiteSpace(_apiKeyDraft)" OnClick="HandleSaveApiKey">@Strings.ButtonSave</CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="providers-btn-compact" Disabled="@(!HasSavedApiKey)" OnClick="HandleClearApiKey">@Strings.ButtonClear</CoreButton>
+                    </div>
+                </div>
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsGeminiBaseUrl</span>
+                    <CoreInput Placeholder="https://generativelanguage.googleapis.com/v1beta" @bind-Value="_baseUrl" />
+                </div>
+
+                <div class="hm-grid-2">
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsTemperature</span>
+                        <CoreInput Type="number" step="0.1" min="0" max="2" @bind-Value="_temperatureText" />
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsMaxOutputTokens</span>
+                        <CoreInput Type="number" step="256" min="1" @bind-Value="_maxOutputTokensText" />
+                    </div>
+                </div>
+
+                <div class="hm-row">
+                    <PrimaryButton OnClick="HandleSaveGeminiSettings">@Strings.ButtonSave</PrimaryButton>
+                    <SecondaryButton OnClick="HandleTestGeminiConnectionAsync" Disabled="@_geminiTesting">@Strings.SettingsTestConnection</SecondaryButton>
+                    @if (_geminiTesting) { <CoreSpinner SizePx="20" BorderWidthPx="2" /> }
+                </div>
+
+                @if (!string.IsNullOrEmpty(_geminiFeedback))
+                {
+                    <div class="hm-banner @(_geminiFeedbackIsError ? "is-error" : "is-success")">
+                        @_geminiFeedback
+                    </div>
+                }
+            </div>
+        </CoreCard>
+    </div>
+</div>
+
+@code {
+    AiStudioBridgeStatus? _aiStatus;
+    bool _aiBusy;
+    bool _geminiTesting;
+    string _apiKeyDraft = string.Empty;
+    string _baseUrl = string.Empty;
+    string _temperatureText = string.Empty;
+    string _maxOutputTokensText = string.Empty;
+    string _geminiFeedback = string.Empty;
+    bool _geminiFeedbackIsError;
+
+    static bool HasSavedApiKey => !string.IsNullOrWhiteSpace(Settings.GeminiApiKeyEncrypted.Value);
+    static string ActiveSessionId => HarnessWorkspaceStore.Shared.ActiveSession?.Id ?? "settings-preview";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        base.OnInitialized();
+        _baseUrl = Settings.GeminiApiBaseUrl.Value ?? string.Empty;
+        _temperatureText = Settings.Temperature.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _maxOutputTokensText = Settings.MaxOutputTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        AiStudioBrowserBridge.StatusChanged += HandleAiStatusChanged;
+        await RefreshAiStudioStatusAsync();
+    }
+
+    string GetBrowserAuthLabel() => _aiStatus switch
+    {
+        null => Strings.StatusReady,
+        { IsAuthenticated: true } => Strings.LabelEnabled,
+        { IsInitialized: true } => Strings.ErrorNotAuthenticated,
+        _ => Strings.LabelDisabled
+    };
+
+    void HandleAiStatusChanged(AiStudioBridgeStatus status)
+    {
+        _aiStatus = status;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    async Task RefreshAiStudioStatusAsync()
+    {
+        _aiBusy = true;
+        try
+        {
+            _aiStatus = await AiStudioBrowserBridge.GetStatusAsync(ActiveSessionId);
+        }
+        finally
+        {
+            _aiBusy = false;
+        }
+    }
+
+    async Task ToggleAiStudioWindowAsync()
+    {
+        _aiBusy = true;
+        try
+        {
+            string sessionId = ActiveSessionId;
+            bool nextVisible = !(_aiStatus?.IsWindowVisible ?? false);
+            if (nextVisible)
+            {
+                string? promptUrl = HarnessWorkspaceStore.Shared.ActiveSession?.AiStudioPromptUrl;
+                _aiStatus = await AiStudioBrowserBridge.EnsureSessionWindowAsync(sessionId, promptUrl, Settings.AiStudioInPrivate.Value);
+            }
+
+            await AiStudioBrowserBridge.SetWindowVisibilityAsync(sessionId, nextVisible);
+            _aiStatus = await AiStudioBrowserBridge.GetStatusAsync(sessionId);
+        }
+        finally
+        {
+            _aiBusy = false;
+        }
+    }
+
+    static void SaveBool(Setting<bool> setting, bool value)
+    {
+        setting.Value = value;
+        ApplicationServices.SaveSettings();
+    }
+
+    static void HandleBrowserIdentityChanged(string? profileId)
+    {
+        if (!string.IsNullOrWhiteSpace(profileId))
+        {
+            Settings.AiStudioBrowserIdentity.Value = profileId;
+            ApplicationServices.SaveSettings();
+        }
+    }
+
+    void HandleSaveApiKey()
+    {
+        string trimmed = _apiKeyDraft.Trim();
+        if (trimmed.Length == 0)
+        {
+            return;
+        }
+
+        Settings.GeminiApiKeyEncrypted.Value = SessionCryptoService.Shared.ProtectDpapiString(trimmed);
+        _apiKeyDraft = string.Empty;
+        var result = ApplicationServices.SaveSettings();
+        SetGeminiFeedback(result.Succeeded ? Strings.SettingsGeminiApiKeySaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void HandleClearApiKey()
+    {
+        Settings.GeminiApiKeyEncrypted.Value = string.Empty;
+        _apiKeyDraft = string.Empty;
+        var result = ApplicationServices.SaveSettings();
+        SetGeminiFeedback(result.Succeeded ? Strings.SettingsGeminiApiKeyMissing : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void HandleSaveGeminiSettings()
+    {
+        if (!ModalPipeHelpers.TryParseDoubleFlexible(_temperatureText, out double temp) || temp < 0.0 || temp > 2.0)
+        {
+            SetGeminiFeedback(Strings.ValidationTemperatureRange, isError: true);
+            return;
+        }
+
+        if (!ModalPipeHelpers.TryParseIntInRange(_maxOutputTokensText, 1, 1_048_576, out int maxTokens))
+        {
+            SetGeminiFeedback(Strings.ValidationMaxOutputTokensPositive, isError: true);
+            return;
+        }
+
+        Settings.GeminiApiBaseUrl.Value = _baseUrl.Trim();
+        Settings.Temperature.Value = temp;
+        Settings.MaxOutputTokens.Value = maxTokens;
+        var result = ApplicationServices.SaveSettings();
+        SetGeminiFeedback(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    async Task HandleTestGeminiConnectionAsync()
+    {
+        _geminiTesting = true;
+        try
+        {
+            ProviderConnectionStatus status = await GeminiApiProvider.Shared.GetStatusAsync();
+            SetGeminiFeedback($"{status.Summary} — {status.Detail}", isError: !status.IsAvailable);
+        }
+        finally
+        {
+            _geminiTesting = false;
+        }
+    }
+
+    void SetGeminiFeedback(string message, bool isError)
+    {
+        _geminiFeedback = message;
+        _geminiFeedbackIsError = isError;
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        AiStudioBrowserBridge.StatusChanged -= HandleAiStatusChanged;
+        base.Dispose();
+    }
+}

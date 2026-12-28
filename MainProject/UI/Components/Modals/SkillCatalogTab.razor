@@ -1,0 +1,242 @@
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+@inherits HarnessComponentBase
+<SkillCatalogTabCss />
+
+@{
+    SkillCatalogSnapshot snapshot = HarnessWorkspaceStore.Shared.SkillsSnapshot;
+    HashSet<string> removableDirs = ModalPipeHelpers.ParseSet(Settings.SkillDirectories.Value);
+    HashSet<string> directFiles = ModalPipeHelpers.ParseSet(Settings.DirectSkillFilePaths.Value);
+    List<SkillEntry> filteredSkills = FilterSkills(snapshot.AllSkills);
+}
+
+<div class="hm-shell skill-tab-root">
+    <div class="hm-row-between">
+        <div class="hm-row">
+            <PrimaryButton OnClick="HandleAddDirectoryAsync">+ @Strings.SkillsAddDirectory</PrimaryButton>
+            <SecondaryButton OnClick="HandleAddFilesAsync">+ @Strings.SkillsAddFile</SecondaryButton>
+            <SecondaryButton OnClick="@(() => _showQuickCreate = !_showQuickCreate)">
+                @(_showQuickCreate ? Strings.ButtonCollapse : Strings.SkillsQuickCreateButton)
+            </SecondaryButton>
+        </div>
+        <div class="hm-row">
+            <CoreChip Text="@string.Format(Strings.SkillsActiveCount, snapshot.ActiveSkills.Count)" Background="@AppColors.SurfaceTintPrimary" TextColor="@AppColors.TextPrimary" PaddingX="10" PaddingY="4" />
+            <CoreChip Text="@string.Format(Strings.SkillsExcludedCount, snapshot.ExcludedCount)" Background="@(snapshot.ExcludedCount > 0 ? AppColors.SurfaceStrong : AppColors.SurfaceSubtle)" TextColor="@(snapshot.ExcludedCount > 0 ? AppColors.Warning : AppColors.TextMuted)" PaddingX="10" PaddingY="4" />
+        </div>
+    </div>
+
+    <div class="hm-row">
+        <div class="hm-grow hm-field">
+            <CoreInput Placeholder="@Strings.SkillsSearchPlaceholder"
+                       Icon="🔎"
+                       @bind-Value="_searchQuery" />
+        </div>
+        <SecondaryButton OnClick="@(() => HarnessWorkspaceStore.Shared.RefreshCatalogs())">
+            @Strings.ButtonRefresh
+        </SecondaryButton>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_statusMessage))
+    {
+        <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+    }
+
+    <div class="hm-scroll">
+        @if (_showQuickCreate)
+        {
+            <CoreCard Background="@AppColors.SurfaceStrong"
+                      Padding="@($"{AppMeasures.Space.Px12}px")"
+                      BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                      BackdropFilter="none"
+                      Shadow="none">
+                <div class="skill-create-form">
+                    <h4 class="hm-section-title">@Strings.SkillsQuickCreateTitle</h4>
+                    <div class="hm-grid-2">
+                        <div class="hm-field">
+                            <span class="hm-label">@Strings.LabelName</span>
+                            <CoreInput Placeholder="SkillName" @bind-Value="_newSkillName" />
+                        </div>
+                        <div class="hm-field">
+                            <span class="hm-label">@Strings.LabelDescription</span>
+                            <CoreInput Placeholder="@Strings.SkillsQuickCreateDescPlaceholder" @bind-Value="_newSkillDescription" />
+                        </div>
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.LabelContent</span>
+                        <CoreInput Multiline="true" Rows="4" Placeholder="@Strings.SkillsQuickCreateContentPlaceholder" @bind-Value="_newSkillBody" />
+                    </div>
+                    <div class="hm-row">
+                        <PrimaryButton OnClick="HandleCreateQuickSkill">@Strings.ButtonSave</PrimaryButton>
+                        <SecondaryButton OnClick="ResetQuickCreate">@Strings.ButtonCancel</SecondaryButton>
+                    </div>
+                </div>
+            </CoreCard>
+        }
+
+        <div class="skill-section">
+            <h4 class="hm-section-title">@Strings.SkillsDirectoriesHeading</h4>
+            <div class="skill-dir-list">
+                @foreach (string dir in snapshot.SourceDirectories)
+                {
+                    bool exists = Directory.Exists(dir);
+                    bool canRemove = removableDirs.Contains(dir);
+                    int dirCount = snapshot.AllSkills.Count(s => string.Equals(s.SourceDirectory, dir, StringComparison.OrdinalIgnoreCase));
+
+                    <CoreCard Background="@AppColors.SurfaceSubtle" Padding="@($"{AppMeasures.Space.Px10}px")" BorderRadius="@($"{AppMeasures.Radius.Small}px")" BackdropFilter="none" Shadow="none">
+                        <div class="hm-row-between">
+                            <div class="hm-grow skill-dir-meta">
+                                <span class="hm-mono">@dir</span>
+                                <div class="hm-row">
+                                    <CoreChip Text="@($"{dirCount}")" Background="@AppColors.SurfaceStrong" TextColor="@AppColors.TextSecondary" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
+                                    @if (!exists)
+                                    {
+                                        <CoreChip Text="@Strings.SkillsDirectoryMissing" Background="@AppColors.ErrorDark" TextColor="@AppColors.TextOnDanger" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
+                                    }
+                                </div>
+                            </div>
+                            <div class="hm-row">
+                                <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" Disabled="@(!exists || dirCount == 0)" OnClick="@(() => HandleExcludeDirectory(dir, true))">@Strings.SkillsExcludeAll</CoreButton>
+                                <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" Disabled="@(!exists || dirCount == 0)" OnClick="@(() => HandleExcludeDirectory(dir, false))">@Strings.SkillsEnableAll</CoreButton>
+                                @if (canRemove)
+                                {
+                                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveSkillDirectory(dir))">@Strings.ButtonRemove</CoreButton>
+                                }
+                            </div>
+                        </div>
+                    </CoreCard>
+                }
+            </div>
+        </div>
+
+        @if (filteredSkills.Count == 0)
+        {
+            <div class="hm-empty">@Strings.SkillsEmpty</div>
+        }
+        else
+        {
+            @foreach (IGrouping<string, SkillEntry> group in filteredSkills.GroupBy(static s => s.SourceDirectory, StringComparer.OrdinalIgnoreCase))
+            {
+                int groupActive = group.Count(static s => !s.IsExcluded);
+                <div class="skill-section">
+                    <div class="hm-row-between">
+                        <span class="hm-mono skill-group-header">@group.Key</span>
+                        <span class="hm-muted">@groupActive / @group.Count()</span>
+                    </div>
+                    <div class="skill-list">
+                        @foreach (SkillEntry skill in group)
+                        {
+                            bool isDirect = directFiles.Contains(skill.FullPath);
+                            Color cardBg = skill.IsExcluded ? AppColors.SurfaceSubtle : AppColors.SurfaceNormal;
+
+                            <CoreCard Background="@cardBg" Padding="@($"{AppMeasures.Space.Px10}px")" BorderRadius="@($"{AppMeasures.Radius.Small}px")" BackdropFilter="none" Shadow="none">
+                                <div class="skill-entry-layout">
+                                    <div class="hm-grow skill-entry-meta">
+                                        <div class="hm-row">
+                                            <span class="skill-name @(skill.IsExcluded ? "is-excluded" : "")">@skill.Name</span>
+                                            <CoreChip Text="@(skill.IsFolderBased ? "SKILL.md" : Strings.AttachmentKindFile)" Background="@AppColors.SurfaceStrong" TextColor="@AppColors.TextSecondary" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
+                                            @if (skill.IsExcluded)
+                                            {
+                                                <CoreChip Text="@Strings.SkillsExcludedBadge" Background="@AppColors.SurfaceStrong" TextColor="@AppColors.Warning" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(skill.Description)) { <span class="hm-muted">@skill.Description</span> }
+                                        <span class="hm-mono">@skill.FullPath</span>
+                                    </div>
+                                    <div class="hm-row skill-entry-actions">
+                                        <CoreSwitch Checked="@(!skill.IsExcluded)" CheckedChanged="@((bool enabled) => SkillCatalogService.Shared.SetSkillExcluded(skill.FullPath, !enabled))" Label="@(skill.IsExcluded ? Strings.SkillsExcludedBadge : Strings.LabelEnabled)" />
+                                        @if (isDirect)
+                                        {
+                                            <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveDirectSkillFile(skill.FullPath))">@Strings.ButtonRemove</CoreButton>
+                                        }
+                                    </div>
+                                </div>
+                            </CoreCard>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    string _searchQuery = string.Empty;
+    bool _showQuickCreate;
+    string _newSkillName = string.Empty;
+    string _newSkillDescription = string.Empty;
+    string _newSkillBody = string.Empty;
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+
+    List<SkillEntry> FilterSkills(IReadOnlyList<SkillEntry> skills)
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            return [.. skills];
+        }
+
+        string needle = _searchQuery.Trim();
+        return [.. skills.Where(s =>
+            s.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+            s.Description.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+            s.FullPath.Contains(needle, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    async Task HandleAddDirectoryAsync()
+    {
+        string? folder = await DesktopWindowBridge.PickFolderAsync(Strings.SkillsAddDirectory, HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            SkillCatalogService.Shared.AddSkillDirectory(folder);
+            SetStatus(string.Format(Strings.SkillsAddedDirectory, folder), isError: false);
+        }
+    }
+
+    async Task HandleAddFilesAsync()
+    {
+        IReadOnlyList<string> files = await DesktopWindowBridge.PickFilesAsync(Strings.SkillsAddFile, allowMultiple: true, ".md", ".txt");
+        if (files.Count > 0)
+        {
+            SkillCatalogService.Shared.AddDirectSkillFiles(files);
+            SetStatus(string.Format(Strings.SkillsAddedFiles, files.Count), isError: false);
+        }
+    }
+
+    static void HandleExcludeDirectory(string dir, bool excluded) =>
+        SkillCatalogService.Shared.SetDirectorySkillsExcluded(dir, excluded);
+
+    void HandleCreateQuickSkill()
+    {
+        if (string.IsNullOrWhiteSpace(_newSkillName))
+        {
+            SetStatus(Strings.SkillsNameRequired, isError: true);
+            return;
+        }
+
+        try
+        {
+            SkillEntry created = SkillCatalogService.Shared.CreateQuickSkill(_newSkillName, _newSkillDescription, _newSkillBody);
+            ResetQuickCreate();
+            HarnessWorkspaceStore.Shared.RefreshCatalogs();
+            SetStatus(string.Format(Strings.SkillsCreatedNotice, created.Name), isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(string.Format(Strings.ErrorUnexpected, ex.Message), isError: true);
+        }
+    }
+
+    void ResetQuickCreate()
+    {
+        _showQuickCreate = false;
+        _newSkillName = string.Empty;
+        _newSkillDescription = string.Empty;
+        _newSkillBody = string.Empty;
+    }
+
+    void SetStatus(string message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
+    }
+}

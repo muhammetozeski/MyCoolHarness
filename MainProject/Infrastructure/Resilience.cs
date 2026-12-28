@@ -123,6 +123,7 @@ public static class Resilience
             {
                 MaxRetryAttempts = retryCount,
                 Delay = retryDelay ?? TimeSpan.FromMilliseconds(200),
+                MaxDelay = TimeSpan.FromSeconds(5),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true,
                 ShouldHandle = arguments => ValueTask.FromResult(

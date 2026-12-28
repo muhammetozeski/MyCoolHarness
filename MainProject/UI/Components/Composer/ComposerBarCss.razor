@@ -1,0 +1,142 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string accent = AppColors.Accent.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+    string surface = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceElevated = AppColors.SurfaceElevated.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string textDanger = AppColors.TextDanger.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+}
+
+<style>
+    .composer-shell {
+        position: relative;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px20)px @(AppMeasures.Space.Px14)px;
+        flex-shrink: 0;
+        background: transparent;
+        box-sizing: border-box;
+    }
+
+    .composer-surface {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+        max-width: 960px;
+        margin: 0 auto;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        background: @surface;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        box-sizing: border-box;
+    }
+
+    .composer-shell.is-drag-over .composer-surface {
+        border-color: @primary;
+    }
+
+    .composer-drop-overlay {
+        position: absolute;
+        inset: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px16)px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: @surfaceElevated;
+        border: @(AppMeasures.Border.Medium)px dashed @primary;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Medium)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        pointer-events: none;
+        z-index: @AppMeasures.ZLayer.Overlay;
+    }
+
+    .composer-ephemeral-banner {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textPrimary;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        background: @surfaceElevated;
+        border-left: @(AppMeasures.Border.Thick)px solid @accent;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+    }
+
+    .composer-error-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px10)px;
+        border: @(AppMeasures.Border.Thin)px solid @error;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @surfaceElevated;
+        color: @textDanger;
+        font-size: @(AppMeasures.Font.Small)px;
+    }
+
+    .composer-error-dismiss {
+        padding: 0 @(AppMeasures.Space.Px6)px;
+        font-size: @(AppMeasures.Font.XSmall)px;
+    }
+
+    .composer-textarea {
+        width: @(AppMeasures.Percent.Full)%;
+        min-height: @(AppMeasures.Size.Px48)px;
+        background: @surfaceElevated;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        font-size: @(AppMeasures.Font.Normal)px;
+        line-height: @AppMeasures.LineHeight.Normal;
+    }
+
+    .composer-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+    }
+
+    .composer-toolbar-left,
+    .composer-toolbar-right {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-wrap: wrap;
+    }
+
+    .composer-tool-btn {
+        font-size: @(AppMeasures.Font.Small)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textPrimary;
+        white-space: nowrap;
+    }
+
+    .composer-tool-btn:hover {
+        background: @controlHover;
+    }
+
+    .composer-rules-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+    }
+
+    .composer-shortcut-hint {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        white-space: nowrap;
+    }
+
+    .composer-send-btn {
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px14)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        white-space: nowrap;
+    }
+</style>

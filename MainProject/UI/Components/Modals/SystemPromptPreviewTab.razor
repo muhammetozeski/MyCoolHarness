@@ -1,0 +1,167 @@
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+@inherits HarnessComponentBase
+<SystemPromptPreviewTabCss />
+
+@{
+    CompiledSystemPrompt compiled = BuildPreview();
+}
+
+<div class="hm-shell prompt-tab-root">
+    <CoreCard Background="@AppColors.SurfaceSubtle"
+              Padding="@($"{AppMeasures.Space.Px12}px")"
+              BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+              BackdropFilter="none"
+              Shadow="none">
+        <div class="prompt-editor-stack">
+            <div class="hm-row-between">
+                <span class="hm-section-title">@Strings.SettingsCustomSystemPrompt</span>
+                <div class="hm-row">
+                    <CoreButton Appearance="ControlAppearance.Bare"
+                                CustomClass="prompt-action-btn"
+                                OnClick="HandleClearPrompt">
+                        @Strings.ButtonClear
+                    </CoreButton>
+                    <PrimaryButton OnClick="HandleSavePrompt">
+                        @Strings.ButtonSave
+                    </PrimaryButton>
+                </div>
+            </div>
+            <div class="hm-field">
+                <CoreInput Multiline="true"
+                           Rows="4"
+                           Placeholder="@Strings.SettingsCustomSystemPromptPlaceholder"
+                           @bind-Value="_customPrompt" />
+            </div>
+            <div class="hm-row-between">
+                <CoreSwitch Checked="@Settings.ShowSystemPromptPreviewTokens.Value"
+                            CheckedChanged="HandleToggleShowTokens"
+                            Label="@Strings.PromptPreviewShowTokens" />
+                @if (!string.IsNullOrEmpty(_statusMessage))
+                {
+                    <span class="hm-muted">@_statusMessage</span>
+                }
+            </div>
+        </div>
+    </CoreCard>
+
+    <div class="hm-scroll">
+        <div class="hm-row-between">
+            <h4 class="hm-section-title">@Strings.PromptPreviewTitle</h4>
+            <div class="hm-row">
+                <CoreChip Text="@string.Format(Strings.PromptPreviewSummary, compiled.EstimatedTokens, compiled.TotalChars)"
+                          Background="@AppColors.SurfaceTintPrimary"
+                          TextColor="@AppColors.TextPrimary"
+                          PaddingX="10"
+                          PaddingY="4" />
+                <SecondaryButton OnClick="@(() => HandleCopyAsync(compiled.FullText))"
+                                 Disabled="@(compiled.FullText.Length == 0)">
+                    @(_copied ? Strings.LabelCopied : Strings.PromptPreviewCopy)
+                </SecondaryButton>
+            </div>
+        </div>
+
+        @if (compiled.Sections.Count == 0)
+        {
+            <div class="hm-empty">@Strings.PromptPreviewEmpty</div>
+        }
+        else
+        {
+            <CoreCard Background="@AppColors.SurfaceNormal"
+                      Padding="@($"{AppMeasures.Space.Px10}px")"
+                      BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                      BackdropFilter="none"
+                      Shadow="none">
+                <div class="prompt-table">
+                    <div class="prompt-table-row is-header">
+                        <span>@Strings.PromptPreviewColSection</span>
+                        <span class="prompt-col-num">@Strings.PromptPreviewColChars</span>
+                        @if (Settings.ShowSystemPromptPreviewTokens.Value)
+                        {
+                            <span class="prompt-col-num">@Strings.PromptPreviewColTokens</span>
+                        }
+                    </div>
+                    @foreach (SystemPromptSection promptSection in compiled.Sections)
+                    {
+                        <div class="prompt-table-row">
+                            <span class="prompt-section-name">@promptSection.Name</span>
+                            <span class="prompt-col-num">@promptSection.CharCount</span>
+                            @if (Settings.ShowSystemPromptPreviewTokens.Value)
+                            {
+                                <span class="prompt-col-num">@promptSection.EstimatedTokens</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </CoreCard>
+
+            <pre class="hm-pre prompt-output">@compiled.FullText</pre>
+        }
+    </div>
+</div>
+
+@code {
+    string _customPrompt = string.Empty;
+    string _statusMessage = string.Empty;
+    bool _copied;
+    bool _disposed;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _customPrompt = Settings.CustomSystemPrompt.Value ?? string.Empty;
+    }
+
+    CompiledSystemPrompt BuildPreview()
+    {
+        HarnessWorkspaceStore store = HarnessWorkspaceStore.Shared;
+        string environmentSummary = $"OS: {Environment.OSVersion}\nProvider: {store.ActiveProviderKind}\nModel: {store.ActiveModelId}";
+        SystemPromptInput input = new(
+            store.ActiveWorkingDirectory,
+            store.RulesSnapshot,
+            store.SkillsSnapshot.ActiveSkills,
+            [],
+            _customPrompt,
+            EnvironmentSummary: environmentSummary);
+        return SystemPromptBuilder.Compile(input);
+    }
+
+    void HandleSavePrompt()
+    {
+        Settings.CustomSystemPrompt.Value = _customPrompt;
+        var result = ApplicationServices.SaveSettings();
+        _statusMessage = result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message);
+    }
+
+    void HandleClearPrompt()
+    {
+        _customPrompt = string.Empty;
+        HandleSavePrompt();
+    }
+
+    void HandleToggleShowTokens(bool show)
+    {
+        Settings.ShowSystemPromptPreviewTokens.Value = show;
+        ApplicationServices.SaveSettings();
+    }
+
+    async Task HandleCopyAsync(string text)
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(text);
+        if (_disposed) return;
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        if (_disposed) return;
+        _copied = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        _disposed = true;
+        base.Dispose();
+    }
+}

@@ -1,0 +1,194 @@
+@using MyCoolHarness.MainProject.Services.Providers
+@using MyCoolHarness.MainProject.Services.Tools
+@inherits HarnessComponentBase
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.ProcessMonitorTitle"
+           Icon="📊"
+           InitialWidth="820"
+           InitialHeight="500"
+           MinWidth="480"
+           MinHeight="300"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <ProcessMonitorModalCss />
+        @{
+            IReadOnlyList<TrackedProcessInfo> pwshRows = PwshSessionManager.Shared.GetTrackedProcesses();
+            bool llamaRunning = LlamaServerProcessManager.Shared.IsProcessRunning;
+            int totalCount = pwshRows.Count + (llamaRunning ? 1 : 0);
+        }
+        <div class="hm-shell proc-modal-shell">
+            <div class="hm-row-between">
+                <div class="hm-row">
+                    <CoreChip Text="@Strings.ProcessJobBoundBadge"
+                              Background="@AppColors.SurfaceTintPrimary"
+                              TextColor="@AppColors.TextPrimary"
+                              PaddingX="10"
+                              PaddingY="4" />
+                    <CoreChip Text="@($"{totalCount}")"
+                              Background="@AppColors.SurfaceStrong"
+                              TextColor="@AppColors.TextSecondary"
+                              PaddingX="10"
+                              PaddingY="4" />
+                </div>
+                <SecondaryButton OnClick="StateHasChanged">@Strings.ButtonRefresh</SecondaryButton>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_statusMessage))
+            {
+                <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+            }
+
+            <div class="hm-scroll">
+                @if (totalCount == 0)
+                {
+                    <div class="hm-empty">@Strings.ProcessMonitorEmpty</div>
+                }
+                else
+                {
+                    <div class="proc-header-row">
+                        <span>@Strings.ProcessColumnPid</span>
+                        <span>@Strings.ProcessColumnKind</span>
+                        <span>@Strings.ProcessColumnStatus</span>
+                        <span>@Strings.ProcessColumnCommandSession</span>
+                        <span></span>
+                    </div>
+
+                    @if (llamaRunning)
+                    {
+                        LlamaServerCapabilities? caps = LlamaServerProcessManager.Shared.CurrentCapabilities;
+                        string detail = caps is null
+                            ? LlamaServerProcessManager.GetBaseUrl()
+                            : $"{caps.ModelAlias} · {LlamaServerProcessManager.GetBaseUrl()}";
+                        <CoreCard Background="@AppColors.SurfaceNormal"
+                                  Padding="@($"{AppMeasures.Space.Px10}px")"
+                                  BorderRadius="@($"{AppMeasures.Radius.Small}px")"
+                                  BackdropFilter="none"
+                                  Shadow="none">
+                            <div class="proc-data-row">
+                                <span class="hm-mono">@(LlamaServerProcessManager.Shared.ActiveProcessId is { } llamaPid ? llamaPid.ToString() : $":{LlamaServerProcessManager.ResolvePort()}")</span>
+                                <span>@Strings.ProcessKindLlamaServer</span>
+                                <CoreChip Text="@Strings.SettingsLlamaRunning"
+                                          Background="@AppColors.SuccessDark"
+                                          TextColor="@AppColors.TextOnSuccess"
+                                          PaddingX="8"
+                                          PaddingY="2"
+                                          FontSize="@AppMeasures.Font.XSmall" />
+                                <span class="hm-mono proc-preview">@detail</span>
+                                <CoreButton Appearance="ControlAppearance.Bare"
+                                            CustomClass="proc-kill-btn"
+                                            Disabled="@_isBusy"
+                                            OnClick="HandleStopLlamaAsync">
+                                    @Strings.ProcessTerminate
+                                </CoreButton>
+                            </div>
+                        </CoreCard>
+                    }
+
+                    @foreach (TrackedProcessInfo item in pwshRows)
+                    {
+                        string kindLabel = item.Kind switch
+                        {
+                            TrackedProcessKind.Pwsh => Strings.ProcessKindPwsh,
+                            TrackedProcessKind.LlamaServer => Strings.ProcessKindLlamaServer,
+                            _ => Strings.ProcessKindChild
+                        };
+                        <CoreCard Background="@AppColors.SurfaceNormal"
+                                  Padding="@($"{AppMeasures.Space.Px10}px")"
+                                  BorderRadius="@($"{AppMeasures.Radius.Small}px")"
+                                  BackdropFilter="none"
+                                  Shadow="none">
+                            <div class="proc-data-row">
+                                <span class="hm-mono">@item.Pid</span>
+                                <span>@kindLabel</span>
+                                <CoreChip Text="@(item.IsRunning ? Strings.SettingsLlamaRunning : Strings.SettingsLlamaStopped)"
+                                          Background="@(item.IsRunning ? AppColors.SuccessDark : AppColors.SurfaceStrong)"
+                                          TextColor="@(item.IsRunning ? AppColors.TextOnSuccess : AppColors.TextMuted)"
+                                          PaddingX="8"
+                                          PaddingY="2"
+                                          FontSize="@AppMeasures.Font.XSmall" />
+                                <div class="proc-preview-stack">
+                                    <span class="hm-mono proc-preview">@item.CommandPreview</span>
+                                    <span class="hm-muted">@item.SessionId · @item.StartedAtUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                </div>
+                                <CoreButton Appearance="ControlAppearance.Bare"
+                                            CustomClass="proc-kill-btn"
+                                            Disabled="@(_isBusy || !item.IsRunning)"
+                                            OnClick="@(() => HandleKillProcessAsync(item.Pid))">
+                                    @Strings.ProcessTerminate
+                                </CoreButton>
+                            </div>
+                        </CoreCard>
+                    }
+                }
+            </div>
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    /// <summary>Controls whether the process monitor modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal via backdrop, Escape, or the header button.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+    bool _isBusy;
+
+    async Task HandleKillProcessAsync(int pid)
+    {
+        _isBusy = true;
+        try
+        {
+            bool killed = await PwshSessionManager.Shared.KillProcessAsync(pid);
+            SetStatus(killed ? string.Format(Strings.ProcessTerminatedNotice, pid) : string.Format(Strings.ProcessTerminateFailed, pid), isError: !killed);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    async Task HandleStopLlamaAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            await LlamaServerProcessManager.Shared.StopServerAsync();
+            SetStatus(Strings.SettingsLlamaStopped, isError: false);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    void SetStatus(string message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
+    }
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+}

@@ -14,7 +14,7 @@ public static class AppPaths
 
     /// <summary>Portable application root folder; resolves to the parent directory when running inside AppData.</summary>
     public static readonly string Root = string.Equals(Path.GetFileName(PayloadDirectory), "AppData", StringComparison.OrdinalIgnoreCase)
-        ? Directory.GetParent(PayloadDirectory)!.FullName
+        ? Directory.GetParent(PayloadDirectory)?.FullName ?? PayloadDirectory
         : PayloadDirectory;
 
     /// <summary>Root directory for regenerable application caches and logs.</summary>
@@ -100,9 +100,9 @@ public static class AppPaths
     /// <returns>A validated full directory path ready for workspace operations.</returns>
     public static string ResolveDefaultWorkingDirectory(string? configuredDirectory = null)
     {
-        if (!IsUnsafeDefaultWorkingDirectory(configuredDirectory))
+        if (!string.IsNullOrWhiteSpace(configuredDirectory) && !IsUnsafeDefaultWorkingDirectory(configuredDirectory))
         {
-            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredDirectory!));
+            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredDirectory));
             if (Directory.Exists(fullPath))
             {
                 return fullPath;

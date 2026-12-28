@@ -1,0 +1,126 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string textLink = AppColors.TextLink.ToRgbaHex(true);
+    string surfaceCode = AppColors.SurfaceCode.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+}
+
+<style>
+    .md-root {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Normal)px;
+        line-height: @AppMeasures.LineHeight.Relaxed;
+        word-break: break-word;
+        user-select: text;
+    }
+
+    .md-paragraph {
+        margin: 0;
+        white-space: pre-wrap;
+    }
+
+    .md-heading {
+        font-weight: @AppMeasures.Weight.Bold;
+        line-height: @AppMeasures.LineHeight.Tight;
+        color: @textPrimary;
+        margin-top: @(AppMeasures.Space.Px4)px;
+    }
+
+    .md-h1 { font-size: @(AppMeasures.Font.Title)px; }
+    .md-h2 { font-size: @(AppMeasures.Font.Large)px; }
+    .md-h3 { font-size: @(AppMeasures.Font.Medium)px; }
+    .md-h4, .md-h5, .md-h6 { font-size: @(AppMeasures.Font.Normal)px; }
+
+    .md-code-wrap {
+        display: flex;
+        flex-direction: column;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        background: @surfaceCode;
+        overflow: hidden;
+    }
+
+    .md-code-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px10)px;
+        background: @surfaceStrong;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .md-code-lang {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        text-transform: lowercase;
+    }
+
+    .md-code-copy-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+    }
+
+    .md-code-pre {
+        margin: 0;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
+        overflow-x: auto;
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        line-height: @AppMeasures.LineHeight.Normal;
+        color: @textPrimary;
+        white-space: pre;
+    }
+
+    .md-inline-code {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        padding: 0 @(AppMeasures.Space.Px4)px;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        background: @surfaceCode;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        color: @textPrimary;
+    }
+
+    .md-blockquote {
+        margin: 0;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px12)px;
+        border-left: @(AppMeasures.Border.Thick)px solid @primary;
+        background: @surfaceStrong;
+        color: @textSecondary;
+        border-radius: 0 @(AppMeasures.Radius.Px6)px @(AppMeasures.Radius.Px6)px 0;
+    }
+
+    .md-list {
+        margin: 0;
+        padding-left: @(AppMeasures.Space.Px20)px;
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .md-hr {
+        border: none;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+        margin: @(AppMeasures.Space.Px6)px 0;
+    }
+
+    .md-link-btn {
+        color: @textLink;
+        text-decoration: underline;
+        cursor: pointer;
+        padding: 0;
+        display: inline;
+        font: inherit;
+    }
+</style>

@@ -1,0 +1,275 @@
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Providers
+@inherits HarnessComponentBase
+<LocalGgufSettingsTabCss />
+
+@{
+    List<string> directGgufPaths = ModalPipeHelpers.SplitUnique(Settings.DirectGgufFilePaths.Value);
+    IReadOnlyList<ModelDescriptor> discoveredModels = LlamaServerProcessManager.ScanLocalGgufModels(_modelsDir);
+    LlamaServerProcessManager server = LlamaServerProcessManager.Shared;
+    LlamaServerCapabilities? caps = server.CurrentCapabilities;
+    string? pathDetectedExe = LlamaServerProcessManager.TryDetectExecutableInPath();
+}
+
+<div class="hm-shell gguf-tab-root">
+    <div class="hm-scroll">
+        <CoreCard Background="@AppColors.SurfaceNormal" Padding="@($"{AppMeasures.Space.Px14}px")" BorderRadius="@($"{AppMeasures.Radius.Medium}px")" BackdropFilter="none" Shadow="none">
+            <div class="gguf-card-stack">
+                <div class="hm-row-between">
+                    <h4 class="hm-section-title">@Strings.ProviderLlamaCpp</h4>
+                    <CoreChip Text="@(server.IsProcessRunning ? Strings.SettingsLlamaRunning : Strings.SettingsLlamaStopped)" Background="@(server.IsProcessRunning ? AppColors.SuccessDark : AppColors.SurfaceStrong)" TextColor="@(server.IsProcessRunning ? AppColors.TextOnSuccess : AppColors.TextSecondary)" PaddingX="8" PaddingY="3" FontSize="@AppMeasures.Font.XSmall" />
+                </div>
+
+                <div class="hm-grid-2">
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaExecutable</span>
+                        <div class="hm-row">
+                            <div class="hm-grow hm-field">
+                                <CoreInput Placeholder="@(pathDetectedExe ?? "llama-server.exe")" @bind-Value="_exePath" />
+                            </div>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn" OnClick="BrowseExecutableAsync">@Strings.ButtonBrowse</CoreButton>
+                        </div>
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaPort</span>
+                        <CoreInput Type="number" min="1024" max="65535" @bind-Value="_portText" />
+                    </div>
+                </div>
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsGgufDirectory</span>
+                    <div class="hm-row">
+                        <div class="hm-grow hm-field">
+                            <CoreInput Placeholder="C:\Models\GGUF" @bind-Value="_modelsDir" />
+                        </div>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn" OnClick="BrowseModelsFolderAsync">@Strings.ButtonBrowse</CoreButton>
+                    </div>
+                </div>
+
+                <div class="hm-field">
+                    <span class="hm-label">@Strings.SettingsLlamaMmproj</span>
+                    <div class="hm-row">
+                        <div class="hm-grow hm-field">
+                            <CoreInput Placeholder="@Strings.SettingsLlamaMmprojPlaceholder" @bind-Value="_mmprojPath" />
+                        </div>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn" OnClick="BrowseMmprojAsync">@Strings.ButtonBrowse</CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn" OnClick="@(() => _mmprojPath = string.Empty)">@Strings.ButtonClear</CoreButton>
+                    </div>
+                    <span class="hm-muted">@Strings.SettingsLlamaMmprojHint</span>
+                </div>
+
+                <div class="hm-grid-3">
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaContextLength</span>
+                        <CoreInput Type="number" min="512" @bind-Value="_contextText" />
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaGpuLayers</span>
+                        <CoreInput Placeholder="auto" @bind-Value="_gpuLayers" />
+                    </div>
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaCacheReuse</span>
+                        <CoreInput Type="number" min="0" @bind-Value="_cacheReuseText" />
+                    </div>
+                </div>
+
+                <div class="hm-row">
+                    <PrimaryButton OnClick="HandleSaveSettings">@Strings.ButtonSave</PrimaryButton>
+                    @if (discoveredModels.Count > 0)
+                    {
+                        <div class="hm-grow hm-field">
+                            <CoreSelect Value="@ResolveSelectedModelPath(discoveredModels)" ValueChanged="@(v => _selectedModelPath = v ?? string.Empty)">
+                                @foreach (ModelDescriptor model in discoveredModels)
+                                {
+                                    <option value="@model.LocalFilePath">@model.DisplayName (@(model.SupportsVision ? Strings.ProviderVisionSupported : Strings.ProviderVisionUnsupported))</option>
+                                }
+                            </CoreSelect>
+                        </div>
+                    }
+                    <SecondaryButton OnClick="StartServerAsync" Disabled="@(_isBusy || discoveredModels.Count == 0)">@Strings.SettingsLlamaStartServer</SecondaryButton>
+                    <DangerButton OnClick="StopServerAsync" Disabled="@(_isBusy || !server.IsProcessRunning)">@Strings.SettingsLlamaStopServer</DangerButton>
+                    @if (_isBusy) { <CoreSpinner SizePx="20" BorderWidthPx="2" /> }
+                </div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal" Padding="@($"{AppMeasures.Space.Px14}px")" BorderRadius="@($"{AppMeasures.Radius.Medium}px")" BackdropFilter="none" Shadow="none">
+            <div class="gguf-card-stack">
+                <div class="hm-row-between">
+                    <h4 class="hm-section-title">@Strings.SettingsGgufDirectFiles</h4>
+                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn" OnClick="AddDirectGgufFilesAsync">+ @Strings.SettingsGgufAddFile</CoreButton>
+                </div>
+                @if (directGgufPaths.Count == 0 && discoveredModels.Count == 0)
+                {
+                    <div class="hm-empty">@Strings.SettingsGgufEmpty</div>
+                }
+                else
+                {
+                    <div class="gguf-list">
+                        @foreach (string filePath in directGgufPaths)
+                        {
+                            <div class="gguf-file-row">
+                                <span class="hm-mono hm-grow">@filePath</span>
+                                <CoreButton Appearance="ControlAppearance.Bare" CustomClass="gguf-mini-btn is-danger" OnClick="@(() => RemoveDirectGgufPath(filePath))">@Strings.ButtonRemove</CoreButton>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </CoreCard>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+        }
+
+        <CoreCard Background="@AppColors.SurfaceSubtle" Padding="@($"{AppMeasures.Space.Px12}px")" BorderRadius="@($"{AppMeasures.Radius.Medium}px")" BackdropFilter="none" Shadow="none">
+            <div class="gguf-card-stack">
+                <div class="hm-row-between">
+                    <span class="hm-section-title">@Strings.SettingsLlamaPropsStatus</span>
+                    <span class="hm-mono">@LlamaServerProcessManager.GetBaseUrl()</span>
+                </div>
+                @if (caps is null)
+                {
+                    <span class="hm-muted">@Strings.SettingsLlamaStopped</span>
+                }
+                else
+                {
+                    <div class="gguf-caps-grid">
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.ModelLabel</span><span class="gguf-cap-value">@caps.ModelAlias</span></div>
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.SettingsLlamaCapContext</span><span class="gguf-cap-value">@caps.ContextSize</span></div>
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.SettingsLlamaCapSlots</span><span class="gguf-cap-value">@caps.TotalSlots</span></div>
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.SettingsLlamaCapVision</span><span class="gguf-cap-value">@(caps.SupportsVision ? Strings.ProviderVisionSupported : Strings.ProviderVisionUnsupported)</span></div>
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.SettingsLlamaCapTools</span><span class="gguf-cap-value">@(caps.SupportsTools ? Strings.LabelEnabled : Strings.LabelDisabled)</span></div>
+                        <div class="gguf-cap-cell"><span class="gguf-cap-label">@Strings.SettingsLlamaCapChatFormat</span><span class="gguf-cap-value">@(string.IsNullOrWhiteSpace(caps.ChatFormat) ? "default" : caps.ChatFormat)</span></div>
+                    </div>
+                }
+            </div>
+        </CoreCard>
+    </div>
+</div>
+
+@code {
+    readonly CancellationTokenSource _lifetimeCts = new();
+    string _exePath = string.Empty;
+    string _portText = string.Empty;
+    string _modelsDir = string.Empty;
+    string _mmprojPath = string.Empty;
+    string _contextText = string.Empty;
+    string _gpuLayers = "auto";
+    string _cacheReuseText = string.Empty;
+    string _selectedModelPath = string.Empty;
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+    bool _isBusy;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _exePath = Settings.LlamaServerExecutablePath.Value ?? string.Empty;
+        _portText = Settings.LlamaServerPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _modelsDir = Settings.GgufModelsDirectory.Value ?? string.Empty;
+        _mmprojPath = Settings.LlamaMmprojPath.Value ?? string.Empty;
+        _contextText = Settings.LlamaContextLength.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _gpuLayers = Settings.LlamaGpuLayers.Value ?? "auto";
+        _cacheReuseText = Settings.LlamaCacheReuseTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    string ResolveSelectedModelPath(IReadOnlyList<ModelDescriptor> models)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedModelPath) &&
+            models.Any(m => string.Equals(m.LocalFilePath, _selectedModelPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return _selectedModelPath;
+        }
+
+        _selectedModelPath = models[0].LocalFilePath ?? string.Empty;
+        return _selectedModelPath;
+    }
+
+    async Task BrowseExecutableAsync()
+    {
+        IReadOnlyList<string> picked = await DesktopWindowBridge.PickFilesAsync(Strings.SettingsLlamaExecutable, allowMultiple: false, ".exe");
+        if (picked.Count > 0) _exePath = picked[0];
+    }
+    async Task BrowseModelsFolderAsync()
+    {
+        string? folder = await DesktopWindowBridge.PickFolderAsync(Strings.SettingsGgufDirectory, _modelsDir);
+        if (!string.IsNullOrWhiteSpace(folder)) _modelsDir = folder;
+    }
+    async Task BrowseMmprojAsync()
+    {
+        IReadOnlyList<string> picked = await DesktopWindowBridge.PickFilesAsync(Strings.SettingsLlamaMmproj, allowMultiple: false, ".gguf");
+        if (picked.Count > 0) _mmprojPath = picked[0];
+    }
+
+    async Task AddDirectGgufFilesAsync()
+    {
+        IReadOnlyList<string> picked = await DesktopWindowBridge.PickFilesAsync(Strings.SettingsGgufAddFile, allowMultiple: true, ".gguf");
+        if (picked.Count == 0) return;
+        List<string> merged = ModalPipeHelpers.SplitUnique(Settings.DirectGgufFilePaths.Value);
+        merged.AddRange(picked);
+        Settings.DirectGgufFilePaths.Value = ModalPipeHelpers.Join(merged);
+        ApplicationServices.SaveSettings();
+    }
+
+    static void RemoveDirectGgufPath(string path)
+    {
+        Settings.DirectGgufFilePaths.Value = ModalPipeHelpers.SetMembership(Settings.DirectGgufFilePaths.Value, path, include: false);
+        ApplicationServices.SaveSettings();
+    }
+
+    void HandleSaveSettings() => _ = SaveSettingsFromForm();
+
+    bool SaveSettingsFromForm()
+    {
+        if (!ModalPipeHelpers.TryParseIntInRange(_portText, 1024, 65535, out int port))
+            return Fail(Strings.ValidationPortRange);
+        if (!ModalPipeHelpers.TryParseIntInRange(_contextText, 512, 1_048_576, out int contextLength))
+            return Fail(Strings.ValidationContextMin);
+        if (!ModalPipeHelpers.TryParseIntInRange(_cacheReuseText, 0, 1_048_576, out int cacheReuse))
+            return Fail(Strings.ValidationCacheReuseMin);
+
+        Settings.LlamaServerExecutablePath.Value = _exePath.Trim();
+        Settings.LlamaServerPort.Value = port;
+        Settings.GgufModelsDirectory.Value = _modelsDir.Trim();
+        Settings.LlamaMmprojPath.Value = _mmprojPath.Trim();
+        Settings.LlamaContextLength.Value = contextLength;
+        Settings.LlamaGpuLayers.Value = string.IsNullOrWhiteSpace(_gpuLayers) ? "auto" : _gpuLayers.Trim();
+        Settings.LlamaCacheReuseTokens.Value = cacheReuse;
+        var saved = ApplicationServices.SaveSettings();
+        return saved.Succeeded ? Succeed(Strings.SettingsSaved) : Fail(string.Format(Strings.ErrorSettingsSave, saved.Error?.Message));
+    }
+
+    async Task StartServerAsync()
+    {
+        if (!SaveSettingsFromForm()) return;
+        IReadOnlyList<ModelDescriptor> models = LlamaServerProcessManager.ScanLocalGgufModels(_modelsDir);
+        string targetModel = ResolveSelectedModelPath(models);
+        if (string.IsNullOrWhiteSpace(targetModel)) { Fail(Strings.SettingsGgufEmpty); return; }
+
+        _isBusy = true;
+        try
+        {
+            (bool ready, LlamaServerCapabilities? caps, string? error) = await LlamaServerProcessManager.Shared.EnsureServerRunningAsync(targetModel, _lifetimeCts.Token);
+            if (ready) Succeed($"{Strings.SettingsLlamaRunning}: {caps?.ModelAlias}");
+            else Fail(error ?? Strings.ErrorServerNotRunning);
+        }
+        catch (OperationCanceledException) { Fail(Strings.StatusCanceled); }
+        finally { _isBusy = false; }
+    }
+
+    async Task StopServerAsync()
+    {
+        _isBusy = true;
+        try { await LlamaServerProcessManager.Shared.StopServerAsync(); Succeed(Strings.SettingsLlamaStopped); }
+        finally { _isBusy = false; }
+    }
+
+    bool Succeed(string message) { _statusMessage = message; _statusIsError = false; return true; }
+    bool Fail(string message) { _statusMessage = message; _statusIsError = true; return false; }
+
+    /// <inheritdoc />
+    public override void Dispose() { _lifetimeCts.Cancel(); _lifetimeCts.Dispose(); base.Dispose(); }
+}

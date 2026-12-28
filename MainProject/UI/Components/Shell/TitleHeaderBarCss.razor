@@ -1,0 +1,193 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+
+@{
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceSubtle = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string success = AppColors.Success.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+    string textOnDanger = AppColors.TextOnDanger.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+}
+
+<style>
+    .studio-title-bar {
+        flex-shrink: 0;
+        background: @surfaceStrong;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+        z-index: @AppMeasures.ZLayer.Sticky;
+        user-select: none;
+    }
+
+    .title-bar-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        min-height: @(AppMeasures.Size.Px40)px;
+        flex-wrap: nowrap;
+        overflow: hidden;
+    }
+
+    .title-bar-left {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        min-width: 0;
+        flex: 1 1 auto;
+        cursor: grab;
+    }
+
+    .title-bar-center {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+
+    .title-bar-right {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex: 0 0 auto;
+    }
+
+    .title-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding: 0 @(AppMeasures.Space.Px4)px;
+        flex-shrink: 0;
+    }
+
+    .title-status-dot {
+        width: @(AppMeasures.Space.Px8)px;
+        height: @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Circular)%;
+        background: @success;
+        flex-shrink: 0;
+    }
+
+    .title-status-dot.is-busy {
+        background: @warning;
+    }
+
+    .title-brand-name {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+        white-space: nowrap;
+    }
+
+    .title-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        height: @(AppMeasures.Size.Px28)px;
+        padding: 0 @(AppMeasures.Space.Px10)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .title-pill-btn:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .title-agents-btn.is-active {
+        border-color: @primary;
+        color: @textPrimary;
+    }
+
+    .title-badge-dot {
+        width: @(AppMeasures.Space.Px6)px;
+        height: @(AppMeasures.Space.Px6)px;
+        border-radius: @(AppMeasures.Radius.Circular)%;
+        background: @textMuted;
+        flex-shrink: 0;
+    }
+
+    .title-badge-dot.is-active {
+        background: @success;
+    }
+
+    .title-workspace-btn {
+        max-width: @(AppMeasures.Size.Px200)px;
+        overflow: hidden;
+    }
+
+    .title-workspace-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .title-btn-icon {
+        font-size: @(AppMeasures.Font.Small)px;
+        flex-shrink: 0;
+    }
+
+    .title-ephemeral-chip {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    .title-icon-btn {
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        font-size: @(AppMeasures.Font.Normal)px;
+        flex-shrink: 0;
+    }
+
+    .title-icon-btn:hover {
+        background: @controlHover;
+    }
+
+    .title-window-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px4)px;
+        padding-left: @(AppMeasures.Space.Px6)px;
+        border-left: @(AppMeasures.Border.Thin)px solid @borderDefault;
+    }
+
+    .title-win-btn {
+        width: @(AppMeasures.Size.Px28)px;
+        height: @(AppMeasures.Size.Px28)px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @surfaceSubtle;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Small)px;
+        line-height: @AppMeasures.LineHeight.None;
+    }
+
+    .title-win-btn:hover {
+        background: @controlHover;
+    }
+
+    .title-win-close:hover {
+        background: @error;
+        border-color: @error;
+        color: @textOnDanger;
+    }
+</style>

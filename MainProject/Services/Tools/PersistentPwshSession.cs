@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using MyCoolHarness.MainProject.DataModels;
@@ -30,20 +31,26 @@ sealed class PersistentPwshSession : IAsyncDisposable
 {
     const bool IsLogEnabled = true;
     const int Base64ChunkSize = 16_384;
+    const int DisposeTimeoutSeconds = 5;
     const string StdoutSentinelPrefix = "__MCH_END_";
     const string StderrSentinelPrefix = "__MCH_ERR_";
+
+    static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(DisposeTimeoutSeconds);
 
     readonly string _sessionId;
     readonly SemaphoreSlim _executionLock = new(1, 1);
     readonly DateTimeOffset _startedAtUtc;
     readonly Process _process;
+    readonly int _processId;
     readonly StreamWriter _stdin;
     readonly StreamReader _stdout;
     readonly StreamReader _stderr;
 
     string _currentWorkingDirectory;
     string _lastCommandPreview = string.Empty;
-    bool _disposed;
+    int _disposed;
+    int _lockDisposed;
+    int _activeUsers;
 
     PersistentPwshSession(string sessionId, string initialWorkingDirectory, Process process)
     {
@@ -51,20 +58,21 @@ sealed class PersistentPwshSession : IAsyncDisposable
         _currentWorkingDirectory = initialWorkingDirectory;
         _startedAtUtc = DateTimeOffset.UtcNow;
         _process = process;
+        _processId = process.Id;
         _stdin = process.StandardInput;
         _stdout = process.StandardOutput;
         _stderr = process.StandardError;
     }
 
     /// <summary>Gets the operating system process identifier of the hosted <c>pwsh</c> process.</summary>
-    public int ProcessId => _process.Id;
+    public int ProcessId => _processId;
 
     /// <summary>Gets whether the underlying <c>pwsh</c> process is still running.</summary>
     public bool IsAlive
     {
         get
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposed) != 0)
             {
                 return false;
             }
@@ -73,29 +81,33 @@ sealed class PersistentPwshSession : IAsyncDisposable
             {
                 return !_process.HasExited;
             }
-            catch
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
             {
+                return false;
+            }
+            catch (Win32Exception ex)
+            {
+                Log($"[PersistentPwshSession] Could not query exit state for PID={_processId}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
                 return false;
             }
         }
     }
 
     /// <summary>Gets the last known working directory reported by the shell.</summary>
-    public string CurrentWorkingDirectory => _currentWorkingDirectory;
+    public string CurrentWorkingDirectory => Volatile.Read(ref _currentWorkingDirectory);
 
     /// <summary>Starts a persistent <c>pwsh.exe</c> process and registers it with the host Win32 job object.</summary>
     /// <param name="sessionId">Owning harness session identifier.</param>
-    /// <param name="initialWorkingDirectory">Directory the shell enters on launch.</param>
+    /// <param name="initialWorkingDirectory">Fully qualified directory the shell enters on launch.</param>
     /// <param name="cancellationToken">Cancellation token for UTF-8 initialization.</param>
     /// <returns>Initialized persistent session ready to accept commands.</returns>
     public static async Task<PersistentPwshSession> StartAsync(
         string sessionId,
-        string initialWorkingDirectory,
+        string? initialWorkingDirectory,
         CancellationToken cancellationToken = default)
     {
-        string safeDir = Directory.Exists(initialWorkingDirectory)
-            ? Path.GetFullPath(initialWorkingDirectory)
-            : AppPaths.ResolveDefaultWorkingDirectory();
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        string safeDir = ResolveSafeDirectory(initialWorkingDirectory);
 
         ProcessStartInfo startInfo = new()
         {
@@ -113,22 +125,39 @@ sealed class PersistentPwshSession : IAsyncDisposable
         };
 
         Process process = new() { StartInfo = startInfo, EnableRaisingEvents = true };
-        if (!process.Start())
+        PersistentPwshSession? session = null;
+        try
         {
-            throw new InvalidOperationException("Failed to start persistent pwsh.exe process.");
-        }
+            if (!process.Start())
+            {
+                throw new InvalidOperationException("Failed to start persistent pwsh.exe process.");
+            }
 
-        DesktopWindowBridge.RegisterChildProcess(process.Id);
-        PersistentPwshSession session = new(sessionId, safeDir, process);
-        await session.InitializeEncodingAsync(cancellationToken).ConfigureAwait(false);
-        Log($"[PersistentPwshSession] Started pwsh PID={process.Id} for session='{sessionId}' in '{safeDir}'.", isRun: IsLogEnabled);
-        return session;
+            DesktopWindowBridge.RegisterChildProcess(process.Id);
+            session = new PersistentPwshSession(sessionId, safeDir, process);
+            await session.InitializeEncodingAsync(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            Log($"[PersistentPwshSession] Started pwsh PID={process.Id} for session='{sessionId}' in '{safeDir}'.", isRun: IsLogEnabled);
+            return session;
+        }
+        catch
+        {
+            if (session is not null)
+            {
+                await DisposeSafelyOnStartupFailureAsync(session).ConfigureAwait(false);
+            }
+            else
+            {
+                DisposeUnstartedProcess(process);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Builds a process snapshot describing this persistent shell host.</summary>
     /// <returns>Tracked process descriptor.</returns>
     public TrackedProcessInfo ToTrackedInfo() =>
-        new(_process.Id, "pwsh.exe", TrackedProcessKind.Pwsh, _sessionId, _startedAtUtc, _lastCommandPreview, IsAlive);
+        new(_processId, "pwsh.exe", TrackedProcessKind.Pwsh, _sessionId, _startedAtUtc, _lastCommandPreview, IsAlive);
 
     /// <summary>Executes one PowerShell command over <c>stdin</c> and captures output, exit code, and resulting directory.</summary>
     /// <param name="command">PowerShell script text to execute.</param>
@@ -144,92 +173,147 @@ sealed class PersistentPwshSession : IAsyncDisposable
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        await _executionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+
+        Interlocked.Increment(ref _activeUsers);
+        bool lockAcquired = false;
         try
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return CreateStoppedResult("Persistent pwsh session has been disposed.");
+            }
+
+            await _executionLock.WaitAsync(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            lockAcquired = true;
             if (!IsAlive)
             {
-                return new PwshExecutionResult(-1, string.Empty, "Persistent pwsh process is no longer running.", _currentWorkingDirectory, false, false);
+                return CreateStoppedResult("Persistent pwsh process is no longer running.");
             }
 
-            _lastCommandPreview = BuildCommandPreview(command);
-            string fullScript = BuildScriptPayload(command, workingDirectory, forceWorkingDirectory);
-            string token = Guid.NewGuid().ToString("N");
-            string endStdoutMarker = $"{StdoutSentinelPrefix}{token}__|";
-            string endStderrMarker = $"{StderrSentinelPrefix}{token}__";
-
-            using CancellationTokenSource timeoutCts = new(timeout);
-            using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-            CancellationToken runToken = linkedCts.Token;
-            using CancellationTokenRegistration killRegistration = runToken.Register(TerminateProcessTree);
-
-            try
-            {
-                await WriteEncodedCommandAsync(fullScript, token, runToken).ConfigureAwait(false);
-                Task<(string Text, int ExitCode, string Pwd)> stdoutTask = ReadStdoutUntilSentinelAsync(endStdoutMarker, runToken);
-                Task<string> stderrTask = ReadStderrUntilSentinelAsync(endStderrMarker, runToken);
-                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
-
-                (string outText, int exitCode, string reportedPwd) = await stdoutTask.ConfigureAwait(false);
-                string errText = await stderrTask.ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(reportedPwd))
-                {
-                    _currentWorkingDirectory = reportedPwd;
-                }
-
-                return new PwshExecutionResult(exitCode, outText, errText, _currentWorkingDirectory, TimedOut: false, Canceled: false);
-            }
-            catch (OperationCanceledException)
-            {
-                bool timedOut = timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
-                TerminateProcessTree();
-                string message = timedOut
-                    ? $"Command timed out after {timeout.TotalSeconds:F0}s; terminated pwsh PID={_process.Id}."
-                    : $"Command canceled; terminated pwsh PID={_process.Id}.";
-                Log($"[PersistentPwshSession] {message}", LogLevel.Warning, isRun: IsLogEnabled);
-                return new PwshExecutionResult(-1, string.Empty, message, _currentWorkingDirectory, timedOut, !timedOut);
-            }
+            return await RunLockedCommandAsync(command, workingDirectory, forceWorkingDirectory, timeout, cancellationToken)
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
         finally
         {
-            _executionLock.Release();
+            if (lockAcquired)
+            {
+                _executionLock.Release();
+            }
+
+            if (Interlocked.Decrement(ref _activeUsers) == 0 && Volatile.Read(ref _disposed) != 0)
+            {
+                DisposeExecutionLockOnce();
+            }
         }
     }
 
-    /// <summary>Kills the hosted PowerShell process tree and releases pipe handles.</summary>
-    public ValueTask DisposeAsync()
+    /// <summary>Kills the hosted PowerShell process tree and releases pipe handles without racing active command release.</summary>
+    public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
-        _disposed = true;
         TerminateProcessTree();
-        try { _stdin.Dispose(); } catch { }
-        try { _stdout.Dispose(); } catch { }
-        try { _stderr.Dispose(); } catch { }
-        try { _process.Dispose(); } catch { }
-        _executionLock.Dispose();
-        return ValueTask.CompletedTask;
+        bool lockAcquired = false;
+        using CancellationTokenSource waitCts = new(DisposeTimeout);
+        try
+        {
+            await _executionLock.WaitAsync(waitCts.Token).WaitAsync(waitCts.Token).ConfigureAwait(false);
+            lockAcquired = true;
+        }
+        catch (OperationCanceledException) when (waitCts.IsCancellationRequested)
+        {
+            Log($"[PersistentPwshSession] Timed out waiting for execution lock while disposing PID={_processId}.", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+
+        try
+        {
+            DisposeComponent(_stdin, "stdin", _processId);
+            DisposeComponent(_stdout, "stdout", _processId);
+            DisposeComponent(_stderr, "stderr", _processId);
+            DisposeComponent(_process, "process", _processId);
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                _executionLock.Release();
+            }
+
+            if (Volatile.Read(ref _activeUsers) == 0)
+            {
+                DisposeExecutionLockOnce();
+            }
+        }
+    }
+
+    async Task<PwshExecutionResult> RunLockedCommandAsync(
+        string command,
+        string? workingDirectory,
+        bool forceWorkingDirectory,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        _lastCommandPreview = BuildCommandPreview(command);
+        string fullScript = BuildScriptPayload(command, workingDirectory, forceWorkingDirectory);
+        string token = Guid.NewGuid().ToString("N");
+        string endStdoutMarker = $"{StdoutSentinelPrefix}{token}__|";
+        string endStderrMarker = $"{StderrSentinelPrefix}{token}__";
+
+        using CancellationTokenSource timeoutCts = new(timeout);
+        using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        CancellationToken runToken = linkedCts.Token;
+        using CancellationTokenRegistration killRegistration = runToken.Register(TerminateProcessTree);
+
+        try
+        {
+            await WriteEncodedCommandAsync(fullScript, token, runToken).WaitAsync(runToken).ConfigureAwait(false);
+            Task<(string Text, int ExitCode, string Pwd)> stdoutTask = ReadStdoutUntilSentinelAsync(endStdoutMarker, runToken);
+            Task<string> stderrTask = ReadStderrUntilSentinelAsync(endStderrMarker, runToken);
+            await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(runToken).ConfigureAwait(false);
+
+            (string outText, int exitCode, string reportedPwd) = await stdoutTask.WaitAsync(runToken).ConfigureAwait(false);
+            string errText = await stderrTask.WaitAsync(runToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(reportedPwd))
+            {
+                Volatile.Write(ref _currentWorkingDirectory, reportedPwd);
+            }
+
+            return new PwshExecutionResult(exitCode, outText, errText, CurrentWorkingDirectory, TimedOut: false, Canceled: false);
+        }
+        catch (OperationCanceledException)
+        {
+            bool timedOut = timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+            TerminateProcessTree();
+            string message = timedOut
+                ? $"Command timed out after {timeout.TotalSeconds:F0}s; terminated pwsh PID={_processId}."
+                : $"Command canceled; terminated pwsh PID={_processId}.";
+            Log($"[PersistentPwshSession] {message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return new PwshExecutionResult(-1, string.Empty, message, CurrentWorkingDirectory, timedOut, !timedOut);
+        }
     }
 
     async Task InitializeEncodingAsync(CancellationToken cancellationToken)
     {
         string initLine = "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue'";
-        await _stdin.WriteLineAsync(initLine.AsMemory(), cancellationToken).ConfigureAwait(false);
-        await _stdin.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _stdin.WriteLineAsync(initLine.AsMemory(), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stdin.FlushAsync(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     async Task WriteEncodedCommandAsync(string script, string token, CancellationToken cancellationToken)
     {
         string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(script));
-        await _stdin.WriteLineAsync("$__mchB64=''".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await _stdin.WriteLineAsync("$__mchB64=''".AsMemory(), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         for (int index = 0; index < base64.Length; index += Base64ChunkSize)
         {
             int length = Math.Min(Base64ChunkSize, base64.Length - index);
             string chunk = base64.Substring(index, length);
-            await _stdin.WriteLineAsync($"$__mchB64+='{chunk}'".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await _stdin.WriteLineAsync($"$__mchB64+='{chunk}'".AsMemory(), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         string runner =
@@ -244,8 +328,8 @@ sealed class PersistentPwshSession : IAsyncDisposable
             $"[Console]::Error.WriteLine();[Console]::Error.WriteLine('{StderrSentinelPrefix}{token}__');" +
             "Remove-Variable __mchB64,__mchFail,__mchCode,__mchPwd -ErrorAction SilentlyContinue";
 
-        await _stdin.WriteLineAsync(runner.AsMemory(), cancellationToken).ConfigureAwait(false);
-        await _stdin.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _stdin.WriteLineAsync(runner.AsMemory(), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stdin.FlushAsync(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     async Task<(string Text, int ExitCode, string Pwd)> ReadStdoutUntilSentinelAsync(string markerPrefix, CancellationToken cancellationToken)
@@ -253,22 +337,30 @@ sealed class PersistentPwshSession : IAsyncDisposable
         StringBuilder buffer = new();
         while (true)
         {
-            string? line = await _stdout.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            string? line = await _stdout.ReadLineAsync(cancellationToken).AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
             if (line is null)
             {
-                return (buffer.ToString(), -1, _currentWorkingDirectory);
+                return (buffer.ToString(), -1, CurrentWorkingDirectory);
             }
 
             if (line.StartsWith(markerPrefix, StringComparison.Ordinal))
             {
                 string payload = line[markerPrefix.Length..];
                 int separator = payload.IndexOf('|');
-                int exitCode = 0;
-                string pwd = _currentWorkingDirectory;
-                if (separator >= 0)
+                int exitCode = -1;
+                string pwd = CurrentWorkingDirectory;
+                if (separator < 0 || !int.TryParse(payload[..separator], NumberStyles.Integer, CultureInfo.InvariantCulture, out exitCode))
                 {
-                    _ = int.TryParse(payload[..separator], NumberStyles.Integer, CultureInfo.InvariantCulture, out exitCode);
-                    pwd = payload[(separator + 1)..];
+                    exitCode = -1;
+                    Log($"[PersistentPwshSession] Malformed stdout sentinel payload for session='{_sessionId}' PID={_processId}: '{payload}'.", LogLevel.Error, isRun: IsLogEnabled);
+                }
+                else
+                {
+                    string reportedPwd = payload[(separator + 1)..];
+                    if (!string.IsNullOrWhiteSpace(reportedPwd))
+                    {
+                        pwd = reportedPwd;
+                    }
                 }
 
                 return (buffer.ToString().TrimEnd('\r', '\n'), exitCode, pwd);
@@ -283,13 +375,24 @@ sealed class PersistentPwshSession : IAsyncDisposable
         StringBuilder buffer = new();
         while (true)
         {
-            string? line = await _stderr.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            string? line = await _stderr.ReadLineAsync(cancellationToken).AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
             if (line is null || string.Equals(line, marker, StringComparison.Ordinal))
             {
                 return buffer.ToString().TrimEnd('\r', '\n');
             }
 
             buffer.AppendLine(line);
+        }
+    }
+
+    PwshExecutionResult CreateStoppedResult(string message) =>
+        new(-1, string.Empty, message, CurrentWorkingDirectory, TimedOut: false, Canceled: false);
+
+    void DisposeExecutionLockOnce()
+    {
+        if (Interlocked.Exchange(ref _lockDisposed, 1) == 0)
+        {
+            _executionLock.Dispose();
         }
     }
 
@@ -302,19 +405,87 @@ sealed class PersistentPwshSession : IAsyncDisposable
                 _process.Kill(entireProcessTree: true);
             }
         }
-        catch
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
-            // Process may already have exited while terminating.
+            // Process already exited or was disposed while terminating.
+        }
+        catch (Win32Exception ex)
+        {
+            Log($"[PersistentPwshSession] Win32 error terminating PID={_processId}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+    }
+
+    static async Task DisposeSafelyOnStartupFailureAsync(PersistentPwshSession session)
+    {
+        try
+        {
+            await session.DisposeAsync().AsTask().WaitAsync(DisposeTimeout).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or InvalidOperationException or Win32Exception or ObjectDisposedException)
+        {
+            Log($"[PersistentPwshSession] Failed disposing pwsh PID={session.ProcessId} after startup failure: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+    }
+
+    static void DisposeUnstartedProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or Win32Exception)
+        {
+            Log($"[PersistentPwshSession] Cleanup warning for unstarted pwsh process: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+        finally
+        {
+            DisposeComponent(process, "unstarted-process", 0);
+        }
+    }
+
+    static void DisposeComponent(IDisposable disposable, string componentName, int processId)
+    {
+        try
+        {
+            disposable.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed during teardown.
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or Win32Exception)
+        {
+            Log($"[PersistentPwshSession] Error disposing {componentName} for PID={processId}: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+    }
+
+    static string ResolveSafeDirectory(string? initialWorkingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(initialWorkingDirectory)) return AppPaths.ResolveDefaultWorkingDirectory();
+        string trimmed = initialWorkingDirectory.Trim();
+        if (!Path.IsPathFullyQualified(trimmed))
+        {
+            Log($"[PersistentPwshSession] Rejected relative initial working directory '{trimmed}'; falling back to default workspace.", LogLevel.Warning, isRun: IsLogEnabled);
+            return AppPaths.ResolveDefaultWorkingDirectory();
+        }
+        try
+        {
+            string fullPath = Path.GetFullPath(trimmed);
+            return Directory.Exists(fullPath) ? fullPath : AppPaths.ResolveDefaultWorkingDirectory();
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log($"[PersistentPwshSession] Invalid initial working directory '{trimmed}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return AppPaths.ResolveDefaultWorkingDirectory();
         }
     }
 
     static string BuildScriptPayload(string command, string? workingDirectory, bool forceWorkingDirectory)
     {
-        if (!forceWorkingDirectory || string.IsNullOrWhiteSpace(workingDirectory))
-        {
-            return command;
-        }
-
+        if (!forceWorkingDirectory || string.IsNullOrWhiteSpace(workingDirectory)) return command;
         string escaped = workingDirectory.Replace("'", "''", StringComparison.Ordinal);
         return $"Set-Location -LiteralPath '{escaped}' -ErrorAction Stop{Environment.NewLine}{command}";
     }
@@ -330,17 +501,27 @@ sealed class PersistentPwshSession : IAsyncDisposable
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(pathEnv))
         {
-            foreach (string entry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (string rawEntry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                string candidate = Path.Combine(entry, "pwsh.exe");
-                if (File.Exists(candidate))
+                string entry = rawEntry.Trim('"').Trim();
+                if (entry.Length == 0 || !Path.IsPathFullyQualified(entry)) continue;
+                try
                 {
-                    return candidate;
+                    string candidate = Path.Combine(entry, "pwsh.exe");
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException or UnauthorizedAccessException)
+                {
+                    Log($"[PersistentPwshSession] Ignored invalid PATH entry '{entry}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
                 }
             }
         }
-
-        string programFilesCandidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
-        return File.Exists(programFilesCandidate) ? programFilesCandidate : "pwsh.exe";
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (Path.IsPathFullyQualified(programFiles))
+        {
+            string programFilesCandidate = Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe");
+            if (File.Exists(programFilesCandidate)) return programFilesCandidate;
+        }
+        return "pwsh.exe";
     }
 }

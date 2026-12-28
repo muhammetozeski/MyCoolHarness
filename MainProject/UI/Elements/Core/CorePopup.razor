@@ -2,84 +2,223 @@
 <CorePopupCss />
 @if (IsVisible)
 {
-    @if (IsModal || DismissOnOutside)
+    @if (IsModal && ShowBackdrop)
     {
-        <div class="core-popup-layer @(IsModal ? "is-modal" : "is-transient") @LayerClass" @onclick="Outside">
-            @Surface()
-        </div>
+        <div class="core-popup-backdrop @LayerClass" style="@BackdropCss" @onclick="Outside"></div>
     }
-    else { @Surface() }
+    @Surface()
 }
+
 @code {
-    const bool IsLogEnabled=true;
-    [CascadingParameter] public PopupScope? Scope {get;set;}
-    [CascadingParameter] public CorePopup? ParentPopup {get;set;}
-    [Parameter] public bool IsVisible {get;set;}
-    [Parameter] public bool IsModal {get;set;}
-    [Parameter] public bool DismissOnOutside {get;set;}
-    [Parameter] public ElementHandle? Anchor {get;set;}
-    [Parameter] public PopupPoint? Point {get;set;}
-    [Parameter] public bool PreferAbove {get;set;}
-    [Parameter] public string LayerClass {get;set;}="";
-    [Parameter] public string SurfaceClass {get;set;}="";
-    [Parameter] public string? SurfaceStyle {get;set;}
-    [Parameter] public string Role {get;set;}="dialog";
-    [Parameter] public string? Id {get;set;}
-    [Parameter] public RenderFragment? ChildContent {get;set;}
-    [Parameter] public EventCallback OnDismiss {get;set;}
-    [Parameter] public EventCallback<KeyboardEventArgs> OnKeyDown {get;set;}
-    [Parameter] public EventCallback<PointerEventArgs> OnPointerEnter {get;set;}
-    [Parameter] public EventCallback<PointerEventArgs> OnPointerLeave {get;set;}
-    [Parameter(CaptureUnmatchedValues=true)] public IReadOnlyDictionary<string,object>? AdditionalAttributes {get;set;}
-    bool LastVisible,Positioned;
-    ElementHandle? LastAnchor;
-    PopupPoint? LastPoint;
-    object LayoutOwner=new();
-    string Position="";
-    protected override void OnInitialized(){if(Scope is not null)Scope.ViewportChanged+=ViewportChanged;}
+    const bool IsLogEnabled = true;
+
+    [CascadingParameter] public PopupScope? Scope { get; set; }
+    [CascadingParameter] public CorePopup? ParentPopup { get; set; }
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public bool IsModal { get; set; }
+    [Parameter] public bool ShowBackdrop { get; set; } = true;
+    [Parameter] public bool DismissOnOutside { get; set; }
+    [Parameter] public int? BackdropZIndex { get; set; }
+    [Parameter] public ElementHandle? Anchor { get; set; }
+    [Parameter] public PopupPoint? Point { get; set; }
+    [Parameter] public bool PreferAbove { get; set; }
+    [Parameter] public string LayerClass { get; set; } = string.Empty;
+    [Parameter] public string SurfaceClass { get; set; } = string.Empty;
+    [Parameter] public string? SurfaceStyle { get; set; }
+    [Parameter] public string Role { get; set; } = "dialog";
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnDismiss { get; set; }
+    [Parameter] public EventCallback<KeyboardEventArgs> OnKeyDown { get; set; }
+    [Parameter] public EventCallback<PointerEventArgs> OnPointerEnter { get; set; }
+    [Parameter] public EventCallback<PointerEventArgs> OnPointerLeave { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    bool _lastVisible;
+    bool _positioned;
+    ElementHandle? _lastAnchor;
+    PopupPoint? _lastPoint;
+    object _layoutOwner = new();
+    string _position = string.Empty;
+    IAsyncDisposable? _outsideSubscription;
+    bool _observingOutside;
+
+    bool NeedsOutsideObserver => IsVisible && !IsModal && DismissOnOutside;
+    int ResolvedZIndex => IsModal
+        ? (BackdropZIndex.HasValue ? BackdropZIndex.Value + 1 : AppMeasures.ZLayer.ModalBase + 1)
+        : (ParentPopup is { IsModal: true } ? AppMeasures.ZLayer.ModalPopover : AppMeasures.ZLayer.PagePopover);
+
+    string BackdropCss => $"z-index:{(BackdropZIndex ?? AppMeasures.ZLayer.ModalBase)};{AppStyles.BuildBackdropFrost()}";
+
+    string SurfaceCss => IsModal
+        ? WithPosition($"z-index:{ResolvedZIndex};{SurfaceStyle}")
+        : WithPosition($"{SurfaceStyle};z-index:{ResolvedZIndex};{_position};visibility:{(_positioned ? "visible" : "hidden")};");
+
+    protected override void OnInitialized()
+    {
+        if (Scope is not null)
+        {
+            Scope.ViewportChanged += ViewportChanged;
+        }
+    }
+
     protected override void OnParametersSet()
     {
-        if(IsVisible!=LastVisible || Anchor!=LastAnchor || Point!=LastPoint){LayoutOwner=new();Positioned=IsModal;LastVisible=IsVisible;LastAnchor=Anchor;LastPoint=Point;}
+        if (IsVisible != _lastVisible || Anchor != _lastAnchor || Point != _lastPoint)
+        {
+            _layoutOwner = new();
+            _positioned = IsModal;
+            _lastVisible = IsVisible;
+            _lastAnchor = Anchor;
+            _lastPoint = Point;
+        }
     }
-    RenderFragment Surface()=>@<div @attributes="AdditionalAttributes" @ref="NativeElement" id="@Id" role="@Role" aria-modal="@(IsModal ? "true" : null)"
-        class="core-popup-surface @(IsModal ? "modal-surface" : "anchored-surface") @(Positioned?"is-positioned":"") @SurfaceClass" style="@SurfaceCss"
-        @onclick:stopPropagation @onclick:preventDefault="@(Role=="tooltip")" @onpointerdown:stopPropagation @onkeydown="KeyDown" @onpointerenter="OnPointerEnter" @onpointerleave="OnPointerLeave" @onscroll="Scrolled">
+
+    RenderFragment Surface() => @<div @attributes="AdditionalAttributes"
+                                      @ref="NativeElement"
+                                      id="@Id"
+                                      role="@Role"
+                                      aria-modal="@(IsModal ? "true" : null)"
+                                      class="core-popup-surface @(IsModal ? "modal-surface" : "anchored-surface") @(_positioned ? "is-positioned" : "") @SurfaceClass"
+                                      style="@SurfaceCss"
+                                      @onclick:stopPropagation
+                                      @onclick:preventDefault="@(Role == "tooltip")"
+                                      @onpointerdown:stopPropagation
+                                      @onkeydown="KeyDown"
+                                      @onpointerenter="OnPointerEnter"
+                                      @onpointerleave="OnPointerLeave"
+                                      @onscroll="Scrolled">
         <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
     </div>;
-    string SurfaceCss=>WithPosition(IsModal ? SurfaceStyle??"" : $"{SurfaceStyle};{Position};visibility:{(Positioned?"visible":"hidden")};");
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if(!IsVisible || IsModal || Positioned || (Anchor is null&&Point is null))return;
-        var owner=LayoutOwner;
+        await SyncOutsideObserverAsync();
+        if (!IsVisible || IsModal || _positioned || (Anchor is null && Point is null))
+        {
+            return;
+        }
+
+        object owner = _layoutOwner;
         try
         {
-            var trigger=Point is null ? await Anchor!.GetBoundsAsync() : null;var panel=await GetBoundsAsync();
-            if(owner!=LayoutOwner || !IsVisible)return;
-            double gap=AppMeasures.Space.Px8,inset=AppMeasures.Space.Px12;
-            double x=Math.Clamp(Point is { } point ? point.X+gap : trigger!.X+(trigger.Width-panel.Width)/2,inset,Math.Max(inset,panel.ViewportWidth-panel.Width-inset));
-            double below=(Point?.Y??trigger!.Bottom)+gap,above=(Point?.Y??trigger!.Y)-panel.Height-gap;
-            double y=PreferAbove && above>=inset ? above : below+panel.Height<=panel.ViewportHeight-inset ? below : Math.Max(inset,above);
-            Position=FormattableString.Invariant($"left:{x}px;top:{y}px");Positioned=true;Log($"Popup positioned; role={Role}; x={x}; y={y}; trigger={trigger}; panel={panel}",Run:IsLogEnabled);
+            ElementBounds? trigger = Point is null ? await Anchor!.GetBoundsAsync() : null;
+            ElementBounds panel = await GetBoundsAsync();
+            if (owner != _layoutOwner || !IsVisible)
+            {
+                return;
+            }
+
+            double gap = AppMeasures.Space.Px8;
+            double inset = AppMeasures.Space.Px12;
+            double x = Math.Clamp(
+                Point is { } point ? point.X + gap : trigger!.X + (trigger.Width - panel.Width) / 2,
+                inset,
+                Math.Max(inset, panel.ViewportWidth - panel.Width - inset));
+            double below = (Point?.Y ?? trigger!.Bottom) + gap;
+            double above = (Point?.Y ?? trigger!.Y) - panel.Height - gap;
+            double y = PreferAbove && above >= inset
+                ? above
+                : below + panel.Height <= panel.ViewportHeight - inset ? below : Math.Max(inset, above);
+
+            _position = FormattableString.Invariant($"left:{x}px;top:{y}px");
+            _positioned = true;
+            Log($"Popup positioned; role={Role}; x={x}; y={y};", isRun: IsLogEnabled);
             await InvokeAsync(StateHasChanged);
         }
-        catch(Exception error)
+        catch (Exception error)
         {
-            if(owner!=LayoutOwner || !IsVisible)return;
-            Log($"Popup positioning failed; role={Role}; error={error}",Run:IsLogEnabled);
+            if (owner != _layoutOwner || !IsVisible)
+            {
+                return;
+            }
+
+            Log($"Popup positioning failed; role={Role}; error={error.Message}", isRun: IsLogEnabled);
             await OnDismiss.InvokeAsync();
         }
     }
-    async Task Outside(MouseEventArgs args)
+
+    async Task SyncOutsideObserverAsync()
     {
-        await OnDismiss.InvokeAsync();
-        if(!IsModal && ParentPopup is {IsVisible:true} parent)
+        if (NeedsOutsideObserver && !_observingOutside)
         {
-            var bounds=await parent.GetBoundsAsync();
-            if(!bounds.Contains(args.ClientX,args.ClientY))await parent.OnDismiss.InvokeAsync();
+            _observingOutside = true;
+            try
+            {
+                _outsideSubscription = await DomElement.ObserveOutsidePointerDownAsync(Anchor, HandleOutsidePointerDownAsync);
+            }
+            catch (Exception error)
+            {
+                _observingOutside = false;
+                Log($"Failed to attach outside pointer observer: {error.Message}", isRun: IsLogEnabled);
+            }
+        }
+        else if (!NeedsOutsideObserver && _observingOutside)
+        {
+            await DetachOutsideObserverAsync();
         }
     }
-    async Task KeyDown(KeyboardEventArgs args){if(args.Key=="Escape")await OnDismiss.InvokeAsync();await OnKeyDown.InvokeAsync(args);}
-    void Scrolled(){if(IsModal)Scope?.Resize();else if(Role!="tooltip")Scope?.DismissTooltip();}
-    void ViewportChanged(){if(IsVisible&&!IsModal)_=InvokeAsync(()=>OnDismiss.InvokeAsync());}
-    public override async ValueTask DisposeAsync(){LayoutOwner=new();if(Scope is not null)Scope.ViewportChanged-=ViewportChanged;await base.DisposeAsync();}
+
+    async Task DetachOutsideObserverAsync()
+    {
+        _observingOutside = false;
+        IAsyncDisposable? sub = _outsideSubscription;
+        _outsideSubscription = null;
+        if (sub is not null)
+        {
+            await sub.DisposeAsync();
+        }
+    }
+
+    Task HandleOutsidePointerDownAsync() => InvokeAsync(async () =>
+    {
+        if (IsVisible && !IsModal && DismissOnOutside)
+        {
+            await OnDismiss.InvokeAsync();
+        }
+    });
+
+    Task Outside(MouseEventArgs args) => OnDismiss.InvokeAsync();
+
+    async Task KeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            await OnDismiss.InvokeAsync();
+        }
+
+        await OnKeyDown.InvokeAsync(args);
+    }
+
+    void Scrolled()
+    {
+        if (IsModal)
+        {
+            Scope?.Resize();
+        }
+        else if (Role != "tooltip")
+        {
+            Scope?.DismissTooltip();
+        }
+    }
+
+    void ViewportChanged()
+    {
+        if (IsVisible && !IsModal)
+        {
+            _ = InvokeAsync(() => OnDismiss.InvokeAsync());
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        _layoutOwner = new();
+        if (Scope is not null)
+        {
+            Scope.ViewportChanged -= ViewportChanged;
+        }
+
+        await DetachOutsideObserverAsync();
+        await base.DisposeAsync();
+    }
 }

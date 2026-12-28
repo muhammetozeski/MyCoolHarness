@@ -1,0 +1,362 @@
+@inherits CoreElement
+<DesktopWindowCss />
+
+<section @ref="NativeElement"
+         @attributes="AdditionalAttributes"
+         class="dw-frame @(IsMainWindow ? "dw-main" : "dw-floating") @(IsModal ? "dw-modal" : "") @(_isMaximized ? "dw-maximized" : "") @CustomClass"
+         style="@ComputedSurfaceStyle"
+         data-dw-frame="true"
+         data-dw-draggable="@(CanDrag ? "true" : "false")"
+         data-dw-resizable="@(CanResize ? "true" : "false")"
+         data-dw-maximized="@(_isMaximized ? "true" : "false")"
+         data-dw-min-w="@MinWidth"
+         data-dw-min-h="@MinHeight"
+         role="@(IsModal ? "dialog" : null)"
+         aria-modal="@(IsModal ? "true" : null)"
+         @onpointerdown="HandleSurfacePointerDown">
+
+    @if (ShowHeader)
+    {
+        <header class="dw-header @(CanDrag ? "dw-draggable" : "")"
+                data-drag-handle="true"
+                @ondblclick="ToggleMaximizeAsync">
+            @if (HeaderContent is not null)
+            {
+                <div class="dw-header-custom">@HeaderContent</div>
+            }
+            else
+            {
+                <div class="dw-header-title-wrap">
+                    @if (!string.IsNullOrWhiteSpace(Icon))
+                    {
+                        <span class="dw-header-icon">@Icon</span>
+                    }
+                    <span class="dw-header-title">@Title</span>
+                </div>
+            }
+            @if (HeaderActions is not null)
+            {
+                <div class="dw-header-actions" @onpointerdown:stopPropagation @ondblclick:stopPropagation>
+                    @HeaderActions
+                </div>
+            }
+        </header>
+    }
+
+    <div class="dw-body @BodyClass">
+        @ChildContent
+    </div>
+
+    @if (CanResize)
+    {
+        <div class="dw-resize dw-resize-n" data-resize-handle="n"></div>
+        <div class="dw-resize dw-resize-s" data-resize-handle="s"></div>
+        <div class="dw-resize dw-resize-e" data-resize-handle="e"></div>
+        <div class="dw-resize dw-resize-w" data-resize-handle="w"></div>
+        <div class="dw-resize dw-resize-ne" data-resize-handle="ne"></div>
+        <div class="dw-resize dw-resize-nw" data-resize-handle="nw"></div>
+        <div class="dw-resize dw-resize-se" data-resize-handle="se"></div>
+        <div class="dw-resize dw-resize-sw" data-resize-handle="sw"></div>
+    }
+</section>
+
+@code {
+    const bool IsLogEnabled = true;
+
+    [CascadingParameter] public PopupScope? Scope { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Icon { get; set; } = string.Empty;
+    [Parameter] public bool IsModal { get; set; }
+    [Parameter] public bool IsMainWindow { get; set; }
+    [Parameter] public bool IsDraggable { get; set; } = true;
+    [Parameter] public bool IsResizable { get; set; } = true;
+    [Parameter] public bool IsMaximized { get; set; }
+    [Parameter] public EventCallback<bool> IsMaximizedChanged { get; set; }
+    [Parameter] public bool ShowHeader { get; set; } = true;
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
+    [Parameter] public RenderFragment? HeaderActions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public double? InitialX { get; set; }
+    [Parameter] public double? InitialY { get; set; }
+    [Parameter] public double? InitialWidth { get; set; }
+    [Parameter] public double? InitialHeight { get; set; }
+    [Parameter] public double MinWidth { get; set; } = AppMeasures.Size.MinWindowWidth;
+    [Parameter] public double MinHeight { get; set; } = AppMeasures.Size.MinWindowHeight;
+    [Parameter] public int? ExplicitZIndex { get; set; }
+    [Parameter] public EventCallback<int> OnZIndexChanged { get; set; }
+    [Parameter] public EventCallback<WindowRect> OnRectChanged { get; set; }
+    [Parameter] public string CustomClass { get; set; } = string.Empty;
+    [Parameter] public string BodyClass { get; set; } = string.Empty;
+    [Parameter] public string? SurfaceStyle { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    readonly string _windowId = "dw-" + Guid.NewGuid().ToString("N");
+    WindowRect _rect;
+    WindowRect _restoreRect;
+    IAsyncDisposable? _gestureSubscription;
+    double _viewportWidth;
+    double _viewportHeight;
+    bool _initializedRect;
+    bool _isMaximized;
+    bool _lastExternalMaximized;
+    int _zIndex;
+
+    bool CanDrag => IsDraggable && !_isMaximized;
+    bool CanResize => IsResizable && !_isMaximized;
+
+    string ComputedSurfaceStyle
+    {
+        get
+        {
+            int effectiveZ = ExplicitZIndex ?? _zIndex;
+            string bgStyle = IsMainWindow
+                ? AppStyles.BuildAuroraBackground()
+                : $"background:{AppColors.SurfaceElevated.ToRgbaHex(true)};";
+
+            string geomStyle;
+            if (_isMaximized)
+            {
+                double w = _viewportWidth > 0 ? _viewportWidth : 0;
+                double h = _viewportHeight > 0 ? _viewportHeight : 0;
+                geomStyle = w > 0 && h > 0
+                    ? FormattableString.Invariant($"left:0px;top:0px;width:{w}px;height:{h}px;")
+                    : "inset:0;";
+            }
+            else if (_initializedRect)
+            {
+                geomStyle = FormattableString.Invariant($"left:{_rect.X}px;top:{_rect.Y}px;width:{_rect.Width}px;height:{_rect.Height}px;");
+            }
+            else
+            {
+                double fallbackW = InitialWidth ?? AppMeasures.Size.ModalDefaultWidth;
+                double fallbackH = InitialHeight ?? AppMeasures.Size.ModalDefaultHeight;
+                geomStyle = FormattableString.Invariant($"left:50%;top:50%;width:min({fallbackW}px,calc(100vw - {AppMeasures.Space.Px32}px));height:min({fallbackH}px,calc(100vh - {AppMeasures.Space.Px32}px));transform:translate(-50%,-50%);");
+            }
+
+            return $"{geomStyle}z-index:{effectiveZ};{bgStyle}{SurfaceStyle}";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _zIndex = WindowLayerManager.RegisterWindow(_windowId, IsModal);
+        WindowLayerManager.LayersCompacted += HandleLayersCompacted;
+        _isMaximized = IsMaximized || (IsMainWindow && !InitialWidth.HasValue && !InitialHeight.HasValue && !InitialX.HasValue && !InitialY.HasValue);
+        _lastExternalMaximized = IsMaximized;
+        if (Scope is not null)
+        {
+            Scope.ViewportChanged += HandleViewportChanged;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (IsMaximized != _lastExternalMaximized)
+        {
+            _lastExternalMaximized = IsMaximized;
+            _isMaximized = IsMaximized;
+            if (_viewportWidth > 0 && _viewportHeight > 0)
+            {
+                _rect = _isMaximized
+                    ? new WindowRect(0, 0, _viewportWidth, _viewportHeight)
+                    : WindowLayerManager.ClampRect(_restoreRect.Width > 0 ? _restoreRect : _rect, _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        if (OnZIndexChanged.HasDelegate)
+        {
+            await OnZIndexChanged.InvokeAsync(_zIndex);
+        }
+
+        await InitializeBoundsAsync();
+        await AttachGesturesAsync();
+    }
+
+    async Task AttachGesturesAsync()
+    {
+        try
+        {
+            _gestureSubscription = await DomElement.AttachWindowGesturesAsync(OnWindowGestureCompleted);
+        }
+        catch (Exception error)
+        {
+            Log($"DesktopWindow gesture attach failed: {error.Message}", isRun: IsLogEnabled);
+        }
+    }
+
+    async Task InitializeBoundsAsync()
+    {
+        try
+        {
+            ElementBounds bounds = await GetBoundsAsync();
+            _viewportWidth = bounds.ViewportWidth;
+            _viewportHeight = bounds.ViewportHeight;
+
+            if (_isMaximized)
+            {
+                double targetW = InitialWidth ?? AppMeasures.Size.ModalDefaultWidth;
+                double targetH = InitialHeight ?? AppMeasures.Size.ModalDefaultHeight;
+                _restoreRect = WindowLayerManager.CenterRect(targetW, targetH, _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+                _rect = new WindowRect(0, 0, _viewportWidth, _viewportHeight);
+            }
+            else
+            {
+                double targetW = InitialWidth ?? AppMeasures.Size.ModalDefaultWidth;
+                double targetH = InitialHeight ?? AppMeasures.Size.ModalDefaultHeight;
+                _rect = InitialX.HasValue || InitialY.HasValue
+                    ? WindowLayerManager.ClampRect(new WindowRect(InitialX ?? 0, InitialY ?? 0, targetW, targetH), _viewportWidth, _viewportHeight, MinWidth, MinHeight)
+                    : WindowLayerManager.CenterRect(targetW, targetH, _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+                _restoreRect = _rect;
+            }
+
+            _initializedRect = true;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception error)
+        {
+            Log($"DesktopWindow initial bounds read failed: {error.Message}", isRun: IsLogEnabled);
+        }
+    }
+
+    async Task HandleSurfacePointerDown()
+    {
+        int top = WindowLayerManager.GetTopZIndex(IsModal);
+        if (_zIndex < top)
+        {
+            _zIndex = WindowLayerManager.BringToFront(_windowId, IsModal);
+            if (OnZIndexChanged.HasDelegate)
+            {
+                await OnZIndexChanged.InvokeAsync(_zIndex);
+            }
+        }
+    }
+
+    void HandleLayersCompacted()
+    {
+        int updated = WindowLayerManager.GetZIndex(_windowId);
+        if (updated > 0 && updated != _zIndex)
+        {
+            _zIndex = updated;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <summary>Commits the final clamped geometry reported once when a JS drag or resize gesture finishes.</summary>
+    /// <param name="x">Final left edge in CSS pixels.</param>
+    /// <param name="y">Final top edge in CSS pixels.</param>
+    /// <param name="width">Final width in CSS pixels.</param>
+    /// <param name="height">Final height in CSS pixels.</param>
+    [JSInvokable]
+    public async Task OnWindowGestureCompleted(double x, double y, double width, double height)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height))
+        {
+            return;
+        }
+
+        if (_viewportWidth <= 0 || _viewportHeight <= 0)
+        {
+            ElementBounds bounds = await GetBoundsAsync();
+            _viewportWidth = bounds.ViewportWidth;
+            _viewportHeight = bounds.ViewportHeight;
+        }
+
+        _rect = WindowLayerManager.ClampRect(new WindowRect(x, y, width, height), _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+        _restoreRect = _rect;
+        _initializedRect = true;
+        if (OnRectChanged.HasDelegate)
+        {
+            await OnRectChanged.InvokeAsync(_rect);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task ToggleMaximizeAsync()
+    {
+        if (!IsResizable && !IsMainWindow)
+        {
+            return;
+        }
+
+        ElementBounds bounds = await GetBoundsAsync();
+        _viewportWidth = bounds.ViewportWidth;
+        _viewportHeight = bounds.ViewportHeight;
+
+        if (!_isMaximized)
+        {
+            _restoreRect = _rect;
+            _isMaximized = true;
+            _rect = new WindowRect(0, 0, _viewportWidth, _viewportHeight);
+        }
+        else
+        {
+            _isMaximized = false;
+            _rect = WindowLayerManager.ClampRect(_restoreRect, _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+        }
+
+        _initializedRect = true;
+        _lastExternalMaximized = _isMaximized;
+        Log($"DesktopWindow maximize toggled: isMaximized={_isMaximized}.", isRun: IsLogEnabled);
+        if (IsMaximizedChanged.HasDelegate)
+        {
+            await IsMaximizedChanged.InvokeAsync(_isMaximized);
+        }
+
+        if (OnRectChanged.HasDelegate)
+        {
+            await OnRectChanged.InvokeAsync(_rect);
+        }
+    }
+
+    void HandleViewportChanged() => _ = InvokeAsync(SyncViewportBoundsAsync);
+
+    async Task SyncViewportBoundsAsync()
+    {
+        if (!_initializedRect)
+        {
+            return;
+        }
+
+        try
+        {
+            ElementBounds bounds = await GetBoundsAsync();
+            _viewportWidth = bounds.ViewportWidth;
+            _viewportHeight = bounds.ViewportHeight;
+            _rect = _isMaximized
+                ? new WindowRect(0, 0, _viewportWidth, _viewportHeight)
+                : WindowLayerManager.ClampRect(_rect, _viewportWidth, _viewportHeight, MinWidth, MinHeight);
+            StateHasChanged();
+        }
+        catch (Exception error)
+        {
+            Log($"DesktopWindow viewport sync failed: {error.Message}", isRun: IsLogEnabled);
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        WindowLayerManager.LayersCompacted -= HandleLayersCompacted;
+        WindowLayerManager.UnregisterWindow(_windowId);
+        if (Scope is not null)
+        {
+            Scope.ViewportChanged -= HandleViewportChanged;
+        }
+
+        if (_gestureSubscription is not null)
+        {
+            await _gestureSubscription.DisposeAsync();
+            _gestureSubscription = null;
+        }
+
+        await base.DisposeAsync();
+    }
+}

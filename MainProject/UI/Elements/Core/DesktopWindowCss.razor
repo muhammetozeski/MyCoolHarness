@@ -1,0 +1,120 @@
+@{
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string borderTop = AppColors.GlassBorderTop.ToRgbaHex(true);
+    string headerBg = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string shadow = AppStyles.ShadowHeavy;
+    int handle = AppMeasures.Size.ResizeHandlePx;
+    int corner = handle * 2;
+}
+
+<style>
+    .dw-frame {
+        position: fixed;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        overflow: hidden;
+        color: @textPrimary;
+    }
+
+    .dw-floating {
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        box-shadow: inset 0 1px 0 @borderTop, @shadow;
+    }
+
+    .dw-maximized {
+        border-radius: 0;
+        border-width: 0;
+        box-shadow: none;
+    }
+
+    .dw-interacting {
+        user-select: none;
+    }
+
+    .dw-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        min-height: @(AppMeasures.Size.Px40)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px12)px;
+        background: @headerBg;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        box-sizing: border-box;
+        flex-shrink: 0;
+        user-select: none;
+    }
+
+    .dw-draggable {
+        cursor: grab;
+    }
+
+    .dw-interacting .dw-draggable,
+    .dw-interacting [data-drag-handle="true"] {
+        cursor: grabbing;
+    }
+
+    .dw-header-custom {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .dw-header-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .dw-header-icon {
+        font-size: @(AppMeasures.Font.Medium)px;
+        flex-shrink: 0;
+    }
+
+    .dw-header-title {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textPrimary;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .dw-header-actions {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-shrink: 0;
+    }
+
+    .dw-body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        min-width: 0;
+        overflow: auto;
+        box-sizing: border-box;
+    }
+
+    .dw-resize {
+        position: absolute;
+        z-index: @AppMeasures.ZLayer.Float;
+        touch-action: none;
+    }
+
+    .dw-resize-n { top: 0; left: @(corner)px; right: @(corner)px; height: @(handle)px; cursor: ns-resize; }
+    .dw-resize-s { bottom: 0; left: @(corner)px; right: @(corner)px; height: @(handle)px; cursor: ns-resize; }
+    .dw-resize-e { right: 0; top: @(corner)px; bottom: @(corner)px; width: @(handle)px; cursor: ew-resize; }
+    .dw-resize-w { left: 0; top: @(corner)px; bottom: @(corner)px; width: @(handle)px; cursor: ew-resize; }
+    .dw-resize-ne { top: 0; right: 0; width: @(corner)px; height: @(corner)px; cursor: nesw-resize; }
+    .dw-resize-nw { top: 0; left: 0; width: @(corner)px; height: @(corner)px; cursor: nwse-resize; }
+    .dw-resize-se { bottom: 0; right: 0; width: @(corner)px; height: @(corner)px; cursor: nwse-resize; }
+    .dw-resize-sw { bottom: 0; left: 0; width: @(corner)px; height: @(corner)px; cursor: nesw-resize; }
+</style>

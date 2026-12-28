@@ -1,0 +1,396 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@using MyCoolHarness.MainProject.Services.Platform
+
+<MarkdownViewCss />
+
+<div class="md-root">
+    @for (int blockIndex = 0; blockIndex < _blocks.Count; blockIndex++)
+    {
+        MdBlock block = _blocks[blockIndex];
+        switch (block.Kind)
+        {
+            case MdBlockKind.Heading:
+                <div class="md-heading md-h@(block.Level)">@RenderInlines(block.Text)</div>
+                break;
+            case MdBlockKind.CodeBlock:
+                int capturedIndex = blockIndex;
+                string capturedCode = block.Text;
+                <div class="md-code-wrap">
+                    <div class="md-code-header">
+                        <span class="md-code-lang">@(string.IsNullOrWhiteSpace(block.Language) ? "text" : block.Language)</span>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="md-code-copy-btn"
+                                    OnClick="() => CopyCodeBlockAsync(capturedIndex, capturedCode)">
+                            @(_copiedBlockIndex == capturedIndex ? Strings.LabelCopied : Strings.ButtonCopy)
+                        </CoreButton>
+                    </div>
+                    <pre class="md-code-pre"><code>@block.Text</code></pre>
+                </div>
+                break;
+            case MdBlockKind.Blockquote:
+                <blockquote class="md-blockquote">@RenderInlines(block.Text)</blockquote>
+                break;
+            case MdBlockKind.BulletList:
+                <ul class="md-list">
+                    @foreach (string item in block.Items)
+                    {
+                        <li>@RenderInlines(item)</li>
+                    }
+                </ul>
+                break;
+            case MdBlockKind.OrderedList:
+                <ol class="md-list">
+                    @foreach (string item in block.Items)
+                    {
+                        <li>@RenderInlines(item)</li>
+                    }
+                </ol>
+                break;
+            case MdBlockKind.HorizontalRule:
+                <hr class="md-hr" />
+                break;
+            default:
+                <p class="md-paragraph">@RenderInlines(block.Text)</p>
+                break;
+        }
+    }
+</div>
+
+@code {
+    enum MdBlockKind { Paragraph, Heading, CodeBlock, BulletList, OrderedList, Blockquote, HorizontalRule }
+    enum MdInlineKind { Text, Bold, Italic, Code, Link }
+
+    sealed record MdBlock(MdBlockKind Kind, string Text, int Level = 0, string Language = "", IReadOnlyList<string>? Items = null)
+    {
+        public IReadOnlyList<string> Items { get; } = Items ?? [];
+    }
+
+    sealed record MdInline(MdInlineKind Kind, string Text, string Url = "");
+
+    /// <summary>Gets or sets the raw Markdown string rendered without unsafe HTML injection.</summary>
+    [Parameter] public string Content { get; set; } = string.Empty;
+
+    string _lastSource = string.Empty;
+    IReadOnlyList<MdBlock> _blocks = [];
+    int _copiedBlockIndex = -1;
+
+    protected override void OnParametersSet()
+    {
+        string normalized = Content ?? string.Empty;
+        if (!string.Equals(normalized, _lastSource, StringComparison.Ordinal))
+        {
+            _lastSource = normalized;
+            _blocks = ParseBlocks(normalized);
+        }
+    }
+
+    async Task CopyCodeBlockAsync(int index, string code)
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(code);
+        _copiedBlockIndex = index;
+        StateHasChanged();
+        await Task.Delay(1500);
+        if (_copiedBlockIndex == index)
+        {
+            _copiedBlockIndex = -1;
+            StateHasChanged();
+        }
+    }
+
+    RenderFragment RenderInlines(string text) => builder =>
+    {
+        int seq = 0;
+        foreach (MdInline token in ParseInlines(text))
+        {
+            switch (token.Kind)
+            {
+                case MdInlineKind.Bold:
+                    builder.OpenElement(seq++, "strong");
+                    builder.AddContent(seq++, token.Text);
+                    builder.CloseElement();
+                    break;
+                case MdInlineKind.Italic:
+                    builder.OpenElement(seq++, "em");
+                    builder.AddContent(seq++, token.Text);
+                    builder.CloseElement();
+                    break;
+                case MdInlineKind.Code:
+                    builder.OpenElement(seq++, "code");
+                    builder.AddAttribute(seq++, "class", "md-inline-code");
+                    builder.AddContent(seq++, token.Text);
+                    builder.CloseElement();
+                    break;
+                case MdInlineKind.Link:
+                    string url = token.Url;
+                    builder.OpenComponent<CoreButton>(seq++);
+                    builder.AddAttribute(seq++, nameof(CoreButton.Appearance), ControlAppearance.Bare);
+                    builder.AddAttribute(seq++, nameof(CoreButton.CustomClass), "md-link-btn");
+                    builder.AddAttribute(seq++, "title", url);
+                    builder.AddAttribute(seq++, nameof(CoreButton.OnClick), EventCallback.Factory.Create(this, () => DesktopWindowBridge.OpenExternalUrl(url)));
+                    builder.AddAttribute(seq++, nameof(CoreButton.ChildContent), (RenderFragment)(child => child.AddContent(0, token.Text)));
+                    builder.CloseComponent();
+                    break;
+                default:
+                    builder.AddContent(seq++, token.Text);
+                    break;
+            }
+        }
+    };
+
+    static IReadOnlyList<MdBlock> ParseBlocks(string markdown)
+    {
+        List<MdBlock> blocks = [];
+        string[] lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        int i = 0;
+        while (i < lines.Length)
+        {
+            string line = lines[i];
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0)
+            {
+                i++;
+                continue;
+            }
+
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                i = ConsumeCodeBlock(lines, i, blocks);
+                continue;
+            }
+
+            if (TryParseHeading(trimmed, out int level, out string headingText))
+            {
+                blocks.Add(new MdBlock(MdBlockKind.Heading, headingText, Level: level));
+                i++;
+                continue;
+            }
+
+            if (trimmed is "---" or "***" or "___")
+            {
+                blocks.Add(new MdBlock(MdBlockKind.HorizontalRule, string.Empty));
+                i++;
+                continue;
+            }
+
+            if (trimmed.StartsWith('>'))
+            {
+                i = ConsumeBlockquote(lines, i, blocks);
+                continue;
+            }
+
+            if (IsBulletLine(trimmed))
+            {
+                i = ConsumeList(lines, i, ordered: false, blocks);
+                continue;
+            }
+
+            if (TryStripOrderedPrefix(trimmed, out _))
+            {
+                i = ConsumeList(lines, i, ordered: true, blocks);
+                continue;
+            }
+
+            i = ConsumeParagraph(lines, i, blocks);
+        }
+
+        return blocks;
+    }
+
+    static int ConsumeCodeBlock(string[] lines, int start, List<MdBlock> blocks)
+    {
+        string language = lines[start].Trim()[3..].Trim();
+        List<string> codeLines = [];
+        int i = start + 1;
+        while (i < lines.Length && !lines[i].Trim().StartsWith("```", StringComparison.Ordinal))
+        {
+            codeLines.Add(lines[i]);
+            i++;
+        }
+
+        blocks.Add(new MdBlock(MdBlockKind.CodeBlock, string.Join('\n', codeLines), Language: language));
+        return i < lines.Length ? i + 1 : i;
+    }
+
+    static int ConsumeBlockquote(string[] lines, int start, List<MdBlock> blocks)
+    {
+        List<string> quoteLines = [];
+        int i = start;
+        while (i < lines.Length && lines[i].Trim().StartsWith('>'))
+        {
+            quoteLines.Add(lines[i].Trim()[1..].TrimStart());
+            i++;
+        }
+
+        blocks.Add(new MdBlock(MdBlockKind.Blockquote, string.Join(' ', quoteLines)));
+        return i;
+    }
+
+    static int ConsumeList(string[] lines, int start, bool ordered, List<MdBlock> blocks)
+    {
+        List<string> items = [];
+        int i = start;
+        while (i < lines.Length)
+        {
+            string trimmed = lines[i].Trim();
+            if (ordered && TryStripOrderedPrefix(trimmed, out string orderedText))
+            {
+                items.Add(orderedText);
+                i++;
+            }
+            else if (!ordered && IsBulletLine(trimmed))
+            {
+                items.Add(trimmed[2..].Trim());
+                i++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        blocks.Add(new MdBlock(ordered ? MdBlockKind.OrderedList : MdBlockKind.BulletList, string.Empty, Items: items));
+        return i;
+    }
+
+    static int ConsumeParagraph(string[] lines, int start, List<MdBlock> blocks)
+    {
+        List<string> paragraphLines = [];
+        int i = start;
+        while (i < lines.Length)
+        {
+            string trimmed = lines[i].Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("```", StringComparison.Ordinal) ||
+                TryParseHeading(trimmed, out _, out _) || trimmed.StartsWith('>') ||
+                IsBulletLine(trimmed) || TryStripOrderedPrefix(trimmed, out _))
+            {
+                break;
+            }
+
+            paragraphLines.Add(lines[i]);
+            i++;
+        }
+
+        blocks.Add(new MdBlock(MdBlockKind.Paragraph, string.Join('\n', paragraphLines)));
+        return i;
+    }
+
+    static bool TryParseHeading(string trimmed, out int level, out string text)
+    {
+        level = 0;
+        text = string.Empty;
+        while (level < trimmed.Length && level < 6 && trimmed[level] == '#')
+        {
+            level++;
+        }
+
+        if (level == 0 || level >= trimmed.Length || trimmed[level] != ' ')
+        {
+            return false;
+        }
+
+        text = trimmed[(level + 1)..].Trim();
+        return text.Length > 0;
+    }
+
+    static bool IsBulletLine(string trimmed) =>
+        trimmed.Length >= 2 && (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+') && trimmed[1] == ' ';
+
+    static bool TryStripOrderedPrefix(string trimmed, out string itemText)
+    {
+        itemText = string.Empty;
+        int dotIndex = trimmed.IndexOf('.');
+        if (dotIndex <= 0 || dotIndex > 6 || dotIndex + 1 >= trimmed.Length || trimmed[dotIndex + 1] != ' ')
+        {
+            return false;
+        }
+
+        for (int j = 0; j < dotIndex; j++)
+        {
+            if (!char.IsDigit(trimmed[j]))
+            {
+                return false;
+            }
+        }
+
+        itemText = trimmed[(dotIndex + 2)..].Trim();
+        return true;
+    }
+
+    static IReadOnlyList<MdInline> ParseInlines(string text)
+    {
+        List<MdInline> tokens = [];
+        int index = 0;
+        int plainStart = 0;
+
+        void FlushPlain(int end)
+        {
+            if (end > plainStart)
+            {
+                tokens.Add(new MdInline(MdInlineKind.Text, text[plainStart..end]));
+            }
+        }
+
+        while (index < text.Length)
+        {
+            if (text[index] == '`')
+            {
+                int close = text.IndexOf('`', index + 1);
+                if (close > index + 1)
+                {
+                    FlushPlain(index);
+                    tokens.Add(new MdInline(MdInlineKind.Code, text[(index + 1)..close]));
+                    index = close + 1;
+                    plainStart = index;
+                    continue;
+                }
+            }
+            else if (index + 1 < text.Length && text[index] == '*' && text[index + 1] == '*')
+            {
+                int close = text.IndexOf("**", index + 2, StringComparison.Ordinal);
+                if (close > index + 2)
+                {
+                    FlushPlain(index);
+                    tokens.Add(new MdInline(MdInlineKind.Bold, text[(index + 2)..close]));
+                    index = close + 2;
+                    plainStart = index;
+                    continue;
+                }
+            }
+            else if (text[index] == '*')
+            {
+                int close = text.IndexOf('*', index + 1);
+                if (close > index + 1)
+                {
+                    FlushPlain(index);
+                    tokens.Add(new MdInline(MdInlineKind.Italic, text[(index + 1)..close]));
+                    index = close + 1;
+                    plainStart = index;
+                    continue;
+                }
+            }
+            else if (text[index] == '[')
+            {
+                int mid = text.IndexOf("](", index + 1, StringComparison.Ordinal);
+                int close = mid > index ? text.IndexOf(')', mid + 2) : -1;
+                if (mid > index + 1 && close > mid + 2)
+                {
+                    string url = text[(mid + 2)..close].Trim();
+                    if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                        url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        FlushPlain(index);
+                        tokens.Add(new MdInline(MdInlineKind.Link, text[(index + 1)..mid], url));
+                        index = close + 1;
+                        plainStart = index;
+                        continue;
+                    }
+                }
+            }
+
+            index++;
+        }
+
+        FlushPlain(text.Length);
+        return tokens;
+    }
+}

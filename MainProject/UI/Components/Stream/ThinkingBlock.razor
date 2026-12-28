@@ -1,0 +1,63 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+<ThinkingBlockCss />
+
+<section class="thinking-card @(_expanded ? "is-expanded" : "")">
+    <CoreButton Appearance="ControlAppearance.Bare"
+                IsFullWidth="true"
+                CustomClass="thinking-header-btn"
+                aria-expanded="@(_expanded ? "true" : "false")"
+                OnClick="ToggleExpanded">
+        <div class="thinking-header-inner">
+            <div class="thinking-header-left">
+                @if (IsStreaming)
+                {
+                    <CoreSpinner SizePx="@AppMeasures.Size.Px12" BorderWidthPx="@AppMeasures.Border.Medium" />
+                }
+                else
+                {
+                    <span class="thinking-icon">◇</span>
+                }
+                <span class="thinking-title">@HeaderLabel</span>
+                <span class="thinking-chars">@string.Format(Strings.LabelCharsCount, Content.Length)</span>
+            </div>
+            <span class="thinking-chevron">@(_expanded ? "▾" : "▸")</span>
+        </div>
+    </CoreButton>
+
+    @if (_expanded)
+    {
+        <div class="thinking-body">
+            @if (string.IsNullOrWhiteSpace(Content))
+            {
+                <span class="thinking-empty">@Strings.ThinkingEmpty</span>
+            }
+            else
+            {
+                <pre class="thinking-text">@Content</pre>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>Gets or sets the model reasoning text.</summary>
+    [Parameter] public string Content { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets whether reasoning deltas are currently streaming.</summary>
+    [Parameter] public bool IsStreaming { get; set; }
+
+    /// <summary>Gets or sets whether the thinking block renders expanded initially.</summary>
+    [Parameter] public bool InitiallyExpanded { get; set; }
+
+    bool _expanded;
+
+    string HeaderLabel => IsStreaming ? Strings.ThinkingBlockStreaming : Strings.ThinkingBlockTitle;
+
+    protected override void OnInitialized()
+    {
+        _expanded = InitiallyExpanded;
+    }
+
+    void ToggleExpanded() => _expanded = !_expanded;
+}

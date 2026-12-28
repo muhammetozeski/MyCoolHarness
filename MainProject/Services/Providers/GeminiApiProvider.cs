@@ -32,7 +32,8 @@ public sealed class GeminiApiProvider : ILlmProvider
     public static readonly GeminiApiProvider Shared = new();
 
     static readonly HttpClient SharedHttpClient = CreateHttpClient();
-    readonly ConcurrentDictionary<string, CancellationTokenSource> _activeTurnTokens = new(StringComparer.Ordinal);
+    static readonly TimeSpan BodyReadTimeout = TimeSpan.FromSeconds(15);
+    readonly ConcurrentDictionary<string, ActiveTurnHandle> _activeTurnTokens = new(StringComparer.Ordinal);
     int _activeRequestCount;
 
     /// <inheritdoc />
@@ -81,10 +82,7 @@ public sealed class GeminiApiProvider : ILlmProvider
                 Summary: "Gemini API ready",
                 Detail: $"Endpoint reachable: {ResolveBaseUrl()}");
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             ProviderErrorCode code = ClassifyException(ex);
@@ -97,14 +95,12 @@ public sealed class GeminiApiProvider : ILlmProvider
     public async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(CancellationToken ct = default)
     {
         string apiKey = ReadApiKey();
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            return GeminiPayloadCompiler.DefaultModels;
-        }
+        if (string.IsNullOrWhiteSpace(apiKey)) return GeminiPayloadCompiler.DefaultModels;
 
         string baseUrl = ResolveBaseUrl();
         List<ModelDescriptor> discovered = [];
         string? pageToken = null;
+        bool fetchFailed = false;
 
         try
         {
@@ -123,20 +119,19 @@ public sealed class GeminiApiProvider : ILlmProvider
                     ct,
                     nameof(ListModelsAsync)).ConfigureAwait(false);
 
-                string json = await response.Content.ReadAsStringAsync(ct).WaitAsync(ct).ConfigureAwait(false);
+                string json = await response.Content.ReadAsStringAsync(ct).WaitAsync(BodyReadTimeout, ct).ConfigureAwait(false);
                 pageToken = ParseModelsPage(json, discovered);
-                if (string.IsNullOrWhiteSpace(pageToken))
-                {
-                    break;
-                }
+                if (string.IsNullOrWhiteSpace(pageToken)) break;
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
+            fetchFailed = true;
             Log($"[GeminiApi] Model list fetch fell back to defaults: {RedactSecret(ex.Message, apiKey)}", LogLevel.Warning, isRun: IsLogEnabled);
         }
 
-        return discovered.Count > 0 ? discovered : GeminiPayloadCompiler.DefaultModels;
+        return !fetchFailed && discovered.Count > 0 ? discovered : GeminiPayloadCompiler.DefaultModels;
     }
 
     /// <inheritdoc />
@@ -149,13 +144,22 @@ public sealed class GeminiApiProvider : ILlmProvider
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Session is null || string.IsNullOrWhiteSpace(request.Session.Id))
+        {
+            yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Gemini API turn session ID is missing.");
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ActiveModelId))
+        {
+            yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Gemini API model ID is missing.");
+            yield break;
+        }
+
         string apiKey = ReadApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            yield return new ProviderStreamEvent(
-                ProviderStreamEventKind.Error,
-                ErrorCode: ProviderErrorCode.MissingApiKey,
-                ErrorMessage: "Gemini API key is not configured. Add it in Settings.");
+            yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.MissingApiKey, ErrorMessage: "Gemini API key is not configured. Add it in Settings.");
             yield break;
         }
 
@@ -165,15 +169,14 @@ public sealed class GeminiApiProvider : ILlmProvider
             yield break;
         }
 
-        using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _activeTurnTokens[request.Session.Id] = linkedCts;
+        using ActiveTurnHandle turnHandle = new(CancellationTokenSource.CreateLinkedTokenSource(ct));
+        _activeTurnTokens[request.Session.Id] = turnHandle;
         Interlocked.Increment(ref _activeRequestCount);
 
         HttpResponseMessage? response = null;
         ProviderStreamEvent? startupError = null;
-        string modelId = request.ActiveModelId.StartsWith(ModelsPrefix, StringComparison.OrdinalIgnoreCase)
-            ? request.ActiveModelId[ModelsPrefix.Length..]
-            : request.ActiveModelId;
+        string trimmedModel = request.ActiveModelId.Trim();
+        string modelId = trimmedModel.StartsWith(ModelsPrefix, StringComparison.OrdinalIgnoreCase) ? trimmedModel[ModelsPrefix.Length..] : trimmedModel;
         string url = $"{ResolveBaseUrl()}/models/{Uri.EscapeDataString(modelId)}:streamGenerateContent?alt=sse";
         string bodyJson = payload.ToJsonString();
 
@@ -192,17 +195,16 @@ public sealed class GeminiApiProvider : ILlmProvider
                     StreamStartRetryCount,
                     TimeSpan.FromSeconds(45),
                     TimeSpan.FromSeconds(150),
-                    linkedCts.Token,
+                    turnHandle.Token,
                     nameof(StreamTurnAsync)).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+            catch (OperationCanceledException) when (turnHandle.Token.IsCancellationRequested)
             {
                 startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.Canceled, ErrorMessage: "Gemini API turn canceled.");
             }
             catch (Exception ex)
             {
-                ProviderErrorCode code = ClassifyException(ex);
-                startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: code, ErrorMessage: RedactSecret(ex.Message, apiKey));
+                startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ClassifyException(ex), ErrorMessage: RedactSecret(ex.Message, apiKey));
             }
 
             if (startupError is not null || response is null)
@@ -211,17 +213,23 @@ public sealed class GeminiApiProvider : ILlmProvider
                 yield break;
             }
 
-            await foreach (ProviderStreamEvent ev in ReadSseStreamAsync(response, linkedCts.Token).ConfigureAwait(false))
-            {
+            await foreach (ProviderStreamEvent ev in ReadSseStreamAsync(response, turnHandle.Token).ConfigureAwait(false))
                 yield return ev;
-            }
         }
         finally
         {
             response?.Dispose();
-            _activeTurnTokens.TryRemove(request.Session.Id, out _);
+            _activeTurnTokens.TryRemove(new KeyValuePair<string, ActiveTurnHandle>(request.Session.Id, turnHandle));
             Interlocked.Decrement(ref _activeRequestCount);
         }
+    }
+
+    /// <inheritdoc />
+    public Task CancelActiveTurnAsync(string sessionId, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId) && _activeTurnTokens.TryGetValue(sessionId, out ActiveTurnHandle? handle))
+            handle.TryCancel();
+        return Task.CompletedTask;
     }
 
     static async IAsyncEnumerable<ProviderStreamEvent> ReadSseStreamAsync(
@@ -238,40 +246,21 @@ public sealed class GeminiApiProvider : ILlmProvider
 
         while (await reader.ReadLineAsync(ct).AsTask().WaitAsync(ct).ConfigureAwait(false) is { } line)
         {
-            if (!line.StartsWith("data:", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             string data = line[5..].Trim();
-            if (data.Length == 0 || string.Equals(data, "[DONE]", StringComparison.Ordinal))
-            {
-                continue;
-            }
+            if (data.Length == 0 || string.Equals(data, "[DONE]", StringComparison.Ordinal)) continue;
 
             foreach (ProviderStreamEvent ev in ParseSsePayload(data, ref inputTokens, ref outputTokens, ref cacheHitTokens, ref emittedUsage))
             {
                 yield return ev;
+                if (ev.Kind == ProviderStreamEventKind.Error) yield break;
             }
         }
 
         if (emittedUsage)
-        {
             yield return new ProviderStreamEvent(ProviderStreamEventKind.Usage, InputTokens: inputTokens, OutputTokens: outputTokens, CacheHitTokens: cacheHitTokens);
-        }
 
         yield return new ProviderStreamEvent(ProviderStreamEventKind.Completed);
-    }
-
-    /// <inheritdoc />
-    public Task CancelActiveTurnAsync(string sessionId, CancellationToken ct = default)
-    {
-        if (!string.IsNullOrWhiteSpace(sessionId) && _activeTurnTokens.TryGetValue(sessionId, out CancellationTokenSource? cts))
-        {
-            cts.Cancel();
-        }
-
-        return Task.CompletedTask;
     }
 
     static List<ProviderStreamEvent> ParseSsePayload(
@@ -283,13 +272,22 @@ public sealed class GeminiApiProvider : ILlmProvider
     {
         List<ProviderStreamEvent> events = [];
         JsonNode? root;
-        try
-        {
-            root = JsonNode.Parse(json);
-        }
+        try { root = JsonNode.Parse(json); }
         catch (JsonException ex)
         {
             Log($"[GeminiApi] Skipped malformed SSE chunk: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return events;
+        }
+
+        if (TryCreateErrorEvent(root?["error"]) is { } apiError)
+        {
+            events.Add(apiError);
+            return events;
+        }
+
+        if (root?["promptFeedback"] is JsonObject feedback && TryReadString(feedback, "blockReason") is { Length: > 0 } blockReason)
+        {
+            events.Add(new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Gemini prompt blocked: {blockReason}."));
             return events;
         }
 
@@ -301,48 +299,69 @@ public sealed class GeminiApiProvider : ILlmProvider
             emittedUsage = true;
         }
 
-        if (root?["candidates"] is not JsonArray candidates || candidates.Count == 0)
-        {
+        if (root?["candidates"] is not JsonArray candidates || candidates.Count == 0 || candidates[0] is not JsonObject candidate)
             return events;
-        }
 
-        if (candidates[0]?["content"]?["parts"] is not JsonArray parts)
+        if (candidate["content"]?["parts"] is JsonArray parts)
         {
-            return events;
-        }
-
-        foreach (JsonNode? partNode in parts)
-        {
-            if (partNode is not JsonObject part)
+            foreach (JsonNode? partNode in parts)
             {
-                continue;
-            }
+                if (partNode is not JsonObject part) continue;
+                bool isThought = TryReadBool(part, "thought");
+                if (TryReadString(part, "text") is { Length: > 0 } text)
+                    events.Add(new ProviderStreamEvent(isThought ? ProviderStreamEventKind.ThinkingDelta : ProviderStreamEventKind.ContentDelta, Text: text));
 
-            bool isThought = part["thought"]?.GetValue<bool>() == true;
-            if (part["text"]?.GetValue<string>() is { Length: > 0 } text)
-            {
-                events.Add(new ProviderStreamEvent(isThought ? ProviderStreamEventKind.ThinkingDelta : ProviderStreamEventKind.ContentDelta, Text: text));
-            }
-
-            if (part["functionCall"] is JsonObject fn)
-            {
-                string name = fn["name"]?.GetValue<string>() ?? string.Empty;
-                string argsJson = fn["args"]?.ToJsonString() ?? "{}";
-                string? signature = part["thoughtSignature"]?.GetValue<string>();
-                events.Add(new ProviderStreamEvent(
-                    ProviderStreamEventKind.ToolCallRequested,
-                    ToolCall: new ToolCallRecord
+                if (part["functionCall"] is JsonObject fn)
+                {
+                    string? name = TryReadString(fn, "name");
+                    if (string.IsNullOrWhiteSpace(name))
                     {
-                        CallId = Guid.NewGuid().ToString("N"),
-                        ToolName = name,
-                        ArgumentsJson = argsJson,
-                        ThoughtSignature = signature,
-                        Status = ToolExecutionStatus.PendingApproval
-                    }));
+                        events.Add(new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Gemini returned a functionCall without a name."));
+                        return events;
+                    }
+
+                    events.Add(new ProviderStreamEvent(
+                        ProviderStreamEventKind.ToolCallRequested,
+                        ToolCall: new ToolCallRecord
+                        {
+                            CallId = Guid.NewGuid().ToString("N"),
+                            ToolName = name.Trim(),
+                            ArgumentsJson = fn["args"]?.ToJsonString() ?? "{}",
+                            ThoughtSignature = TryReadString(part, "thoughtSignature"),
+                            Status = ToolExecutionStatus.PendingApproval
+                        }));
+                }
             }
+        }
+
+        string? finishReason = TryReadString(candidate, "finishReason");
+        if (IsErrorFinishReason(finishReason))
+        {
+            string? finishMessage = TryReadString(candidate, "finishMessage");
+            string message = string.IsNullOrWhiteSpace(finishMessage)
+                ? $"Gemini generation stopped with finishReason '{finishReason}'."
+                : $"Gemini generation stopped with finishReason '{finishReason}': {finishMessage}";
+            events.Add(new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: message));
         }
 
         return events;
+    }
+
+    static ProviderStreamEvent? TryCreateErrorEvent(JsonNode? errorNode)
+    {
+        if (errorNode is null) return null;
+        if (errorNode is not JsonObject errorObj)
+            return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: TryReadString(errorNode) ?? errorNode.ToJsonString());
+
+        int httpCode = ReadInt(errorObj, "code", 0);
+        string status = TryReadString(errorObj, "status") ?? string.Empty;
+        string message = TryReadString(errorObj, "message") ?? errorObj.ToJsonString();
+        ProviderErrorCode errorCode = httpCode == 429 || string.Equals(status, "RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase)
+            ? ProviderErrorCode.RateLimited
+            : httpCode is 401 or 403 || string.Equals(status, "UNAUTHENTICATED", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "PERMISSION_DENIED", StringComparison.OrdinalIgnoreCase)
+                ? ProviderErrorCode.NotAuthenticated
+                : ProviderErrorCode.ProtocolError;
+        return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: errorCode, ErrorMessage: message);
     }
 
     static string? ParseModelsPage(string json, List<ModelDescriptor> discovered)
@@ -352,33 +371,24 @@ public sealed class GeminiApiProvider : ILlmProvider
         {
             foreach (JsonNode? node in models)
             {
-                if (node is not JsonObject item)
-                {
-                    continue;
-                }
-
-                string rawName = item["name"]?.GetValue<string>() ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(rawName))
-                {
-                    continue;
-                }
+                if (node is not JsonObject item) continue;
+                string rawName = TryReadString(item, "name") ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(rawName)) continue;
 
                 string id = rawName.StartsWith(ModelsPrefix, StringComparison.OrdinalIgnoreCase) ? rawName[ModelsPrefix.Length..] : rawName;
                 bool supportsGenerate = item["supportedGenerationMethods"] is JsonArray methods &&
-                    methods.Any(static method => string.Equals(method?.GetValue<string>(), "generateContent", StringComparison.Ordinal));
-                if (!supportsGenerate)
-                {
-                    continue;
-                }
+                    methods.Any(static method => string.Equals(TryReadString(method), "generateContent", StringComparison.Ordinal));
+                if (!supportsGenerate) continue;
 
-                string displayName = item["displayName"]?.GetValue<string>() ?? id;
-                int inputLimit = ReadInt(item, "inputTokenLimit", DefaultContextWindowTokens);
-                int outputLimit = ReadInt(item, "outputTokenLimit", DefaultMaxOutputTokens);
-                discovered.Add(new ModelDescriptor(id, displayName, LlmProviderKind.GeminiApi, inputLimit, outputLimit, SupportsThinking: true, SupportsNativeTools: true));
+                string displayName = TryReadString(item, "displayName") ?? id;
+                discovered.Add(new ModelDescriptor(id, displayName, LlmProviderKind.GeminiApi,
+                    ReadInt(item, "inputTokenLimit", DefaultContextWindowTokens),
+                    ReadInt(item, "outputTokenLimit", DefaultMaxOutputTokens),
+                    SupportsThinking: true, SupportsNativeTools: true));
             }
         }
 
-        return root?["nextPageToken"]?.GetValue<string>();
+        return root is JsonObject rootObj ? TryReadString(rootObj, "nextPageToken") : null;
     }
 
     static async Task<HttpResponseMessage> SendResilientAsync(
@@ -397,10 +407,7 @@ public sealed class GeminiApiProvider : ILlmProvider
                     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptToken)
                     .WaitAsync(attemptToken)
                     .ConfigureAwait(false);
-                if (response.IsSuccessStatusCode)
-                {
-                    return response;
-                }
+                if (response.IsSuccessStatusCode) return response;
 
                 HttpStatusCode statusCode = response.StatusCode;
                 string body = await response.Content.ReadAsStringAsync(attemptToken).WaitAsync(attemptToken).ConfigureAwait(false);
@@ -415,6 +422,12 @@ public sealed class GeminiApiProvider : ILlmProvider
             totalTimeout: totalTimeout,
             operationName: operationName).ConfigureAwait(false);
 
+    static bool IsErrorFinishReason(string? finishReason) =>
+        !string.IsNullOrWhiteSpace(finishReason) &&
+        !string.Equals(finishReason, "STOP", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(finishReason, "MAX_TOKENS", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(finishReason, "FINISH_REASON_UNSPECIFIED", StringComparison.OrdinalIgnoreCase);
+
     static HttpRequestMessage CreateRequest(HttpMethod method, string url, string apiKey)
     {
         HttpRequestMessage request = new(method, url);
@@ -422,34 +435,60 @@ public sealed class GeminiApiProvider : ILlmProvider
         return request;
     }
 
-    static string ReadApiKey() =>
-        SessionCryptoService.Shared.UnprotectDpapiString(Settings.GeminiApiKeyEncrypted.Value);
-
+    static string ReadApiKey() => SessionCryptoService.Shared.UnprotectDpapiString(Settings.GeminiApiKeyEncrypted.Value);
     static string ResolveBaseUrl()
     {
         string configured = Settings.GeminiApiBaseUrl.Value;
         return string.IsNullOrWhiteSpace(configured) ? DefaultBaseUrl : configured.Trim().TrimEnd('/');
     }
 
-    static ProviderErrorCode ClassifyException(Exception ex) =>
-        ex switch
-        {
-            OperationCanceledException => ProviderErrorCode.Canceled,
-            TimeoutRejectedException or TimeoutException => ProviderErrorCode.Timeout,
-            HttpRequestException http when http.StatusCode == HttpStatusCode.TooManyRequests => ProviderErrorCode.RateLimited,
-            HttpRequestException http when http.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProviderErrorCode.NotAuthenticated,
-            HttpRequestException => ProviderErrorCode.NetworkError,
-            _ => ProviderErrorCode.Unknown
-        };
+    static ProviderErrorCode ClassifyException(Exception ex) => ex switch
+    {
+        OperationCanceledException => ProviderErrorCode.Canceled,
+        TimeoutRejectedException or TimeoutException => ProviderErrorCode.Timeout,
+        HttpRequestException http when http.StatusCode == HttpStatusCode.TooManyRequests => ProviderErrorCode.RateLimited,
+        HttpRequestException http when http.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProviderErrorCode.NotAuthenticated,
+        HttpRequestException => ProviderErrorCode.NetworkError,
+        _ => ProviderErrorCode.Unknown
+    };
 
     static string RedactSecret(string text, string secret) =>
-        string.IsNullOrEmpty(secret) || string.IsNullOrEmpty(text)
-            ? text
-            : text.Replace(secret, "***REDACTED***", StringComparison.Ordinal);
+        string.IsNullOrEmpty(secret) || string.IsNullOrEmpty(text) ? text : text.Replace(secret, "***REDACTED***", StringComparison.Ordinal);
 
     static int ReadInt(JsonObject node, string propertyName, int fallback) =>
         node[propertyName] is JsonValue value && value.TryGetValue(out int parsed) ? parsed : fallback;
 
-    static HttpClient CreateHttpClient() =>
-        new() { Timeout = Timeout.InfiniteTimeSpan };
+    static string? TryReadString(JsonObject node, string propertyName) => TryReadString(node[propertyName]);
+    static string? TryReadString(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? parsed) ? parsed : null;
+    static bool TryReadBool(JsonObject node, string propertyName) => node[propertyName] is JsonValue value && value.TryGetValue(out bool parsed) && parsed;
+    static HttpClient CreateHttpClient() => new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    sealed class ActiveTurnHandle(CancellationTokenSource cts) : IDisposable
+    {
+        readonly Lock _gate = new();
+        bool _disposed;
+
+        /// <summary>Gets the linked cancellation token for this turn.</summary>
+        public CancellationToken Token => cts.Token;
+
+        /// <summary>Signals cancellation when the handle has not yet been disposed.</summary>
+        public void TryCancel()
+        {
+            lock (_gate)
+            {
+                if (!_disposed) cts.Cancel();
+            }
+        }
+
+        /// <summary>Marks the handle disposed and releases the underlying cancellation token source.</summary>
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                cts.Dispose();
+            }
+        }
+    }
 }

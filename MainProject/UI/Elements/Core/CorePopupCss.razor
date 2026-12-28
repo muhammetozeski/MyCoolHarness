@@ -1,6 +1,34 @@
+@{
+    string scrollbarThumb = AppColors.ControlBorder.ToRgbaHex(true);
+    string scrollbarTrack = AppColors.TooltipBackground.ToRgbaHex(true);
+}
+
 <style>
-.core-popup-layer{position:fixed;inset:0;z-index:@AppMeasures.ZLayer.Popover}
-.core-popup-layer.is-modal{z-index:@AppMeasures.ZLayer.Modal}
-.core-popup-surface{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:@AppColors.ControlBorder.ToRgbaHex(true) @AppColors.TooltipBackground.ToRgbaHex(true)}
-.core-popup-surface.anchored-surface{position:fixed;left:0;top:0;z-index:@AppMeasures.ZLayer.Popover}
+    .core-popup-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: @AppMeasures.ZLayer.ModalBase;
+        overscroll-behavior: contain;
+    }
+
+    .core-popup-surface {
+        box-sizing: border-box;
+        scrollbar-width: thin;
+        scrollbar-color: @scrollbarThumb @scrollbarTrack;
+    }
+
+    .core-popup-surface.anchored-surface {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: @AppMeasures.ZLayer.PagePopover;
+    }
+
+    .core-popup-surface.modal-surface {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        z-index: @(AppMeasures.ZLayer.ModalBase + 1);
+    }
 </style>

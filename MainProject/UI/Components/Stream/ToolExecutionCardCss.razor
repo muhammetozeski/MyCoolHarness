@@ -1,0 +1,151 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surface = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceCode = AppColors.SurfaceCode.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
+    string success = AppColors.Success.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+    string accent = AppColors.Accent.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+}
+
+<style>
+    .tool-card {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        background: @surface;
+    }
+
+    .tool-card.is-pending { border-color: @warning; }
+    .tool-card.is-succeeded { border-left: @(AppMeasures.Border.Thick)px solid @success; }
+    .tool-card.is-failed { border-left: @(AppMeasures.Border.Thick)px solid @error; }
+    .tool-card.is-reverted { border-left: @(AppMeasures.Border.Thick)px solid @accent; }
+
+    .tool-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+    }
+
+    .tool-toggle-btn {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .tool-header-left {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+    }
+
+    .tool-header-right {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-shrink: 0;
+    }
+
+    .tool-chevron {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+    }
+
+    .tool-name {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        color: @textPrimary;
+    }
+
+    .tool-duration {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+    }
+
+    .tool-path-row {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tool-approval-bar {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-wrap: wrap;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px8)px;
+        background: @surfaceStrong;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+    }
+
+    .tool-action-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+    }
+
+    .tool-revert-notice {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textSecondary;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        background: @surfaceStrong;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+    }
+
+    .tool-details {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding-top: @(AppMeasures.Space.Px6)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .tool-section {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .tool-section-label {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textMuted;
+        text-transform: uppercase;
+        letter-spacing: @(AppMeasures.Tracking.Normal)px;
+    }
+
+    .tool-pre {
+        margin: 0;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px10)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @surfaceCode;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        line-height: @AppMeasures.LineHeight.Normal;
+        color: @textPrimary;
+        max-height: @(AppMeasures.Size.Px220)px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+    }
+</style>

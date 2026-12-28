@@ -9,7 +9,7 @@ namespace MyCoolHarness.MainProject.UI.Elements.Core;
 public class CoreElement : ThemeComponent, IAsyncDisposable
 {
     /// <summary>Injected Blazor JavaScript interop runtime used to bind native DOM elements.</summary>
-    [Inject] protected IJSRuntime ElementJavaScript { get; set; } = default!;
+    [Inject] protected IJSRuntime? ElementJavaScript { get; set; }
 
     /// <summary>Reference to the primary native HTML element rendered by this control.</summary>
     protected ElementReference NativeElement;
@@ -32,8 +32,8 @@ public class CoreElement : ThemeComponent, IAsyncDisposable
         if (FieldDescription is not null) return FieldDescription.Text;
         foreach (string key in new[] { "title", "aria-label" })
         {
-            if (attributes?.TryGetValue(key, out object? text) == true && !string.IsNullOrWhiteSpace(text?.ToString()))
-                return text.ToString()!;
+            if (attributes?.TryGetValue(key, out object? text) == true && text?.ToString() is { } textValue && !string.IsNullOrWhiteSpace(textValue))
+                return textValue;
         }
 
         return "";
@@ -67,7 +67,7 @@ public class CoreElement : ThemeComponent, IAsyncDisposable
     string PositionStyle = "";
 
     /// <summary>Gets the lazily created <see cref="ElementHandle"/> bound to <see cref="NativeElement"/>.</summary>
-    public ElementHandle DomElement => Handle ??= new(ElementJavaScript, () => NativeElement);
+    public ElementHandle DomElement => Handle ??= new(ElementJavaScript ?? throw new InvalidOperationException("IJSRuntime is not initialized on CoreElement."), () => NativeElement);
 
     /// <summary>Measures the viewport-relative bounds of the native DOM element.</summary>
     /// <param name="token">Optional cancellation token.</param>

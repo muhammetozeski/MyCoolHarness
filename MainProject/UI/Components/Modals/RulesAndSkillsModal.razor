@@ -1,0 +1,92 @@
+@inherits HarnessComponentBase
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.RulesAndSkillsTitle"
+           Icon="📜"
+           InitialWidth="920"
+           InitialHeight="660"
+           MinWidth="540"
+           MinHeight="400"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <RulesAndSkillsModalCss />
+        <div class="hm-shell rules-modal-shell">
+            <div class="hm-tabbar" role="tablist">
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(0)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 0 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(0))">
+                    @Strings.TabMultiAgentsMd
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(1)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 1 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(1))">
+                    @Strings.TabSkillCatalog
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(2)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 2 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(2))">
+                    @Strings.TabSystemPromptPreview
+                </CoreButton>
+            </div>
+
+            <div class="rules-modal-panel">
+                @switch (ActiveTab)
+                {
+                    case 1:
+                        <SkillCatalogTab />
+                        break;
+                    case 2:
+                        <SystemPromptPreviewTab />
+                        break;
+                    default:
+                        <MultiAgentsMdTab />
+                        break;
+                }
+            </div>
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    const int MaxTabIndex = 2;
+
+    /// <summary>Controls whether the rules and skills modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal via backdrop, Escape, or the header button.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    int ActiveTab => Math.Clamp(WorkspaceModalState.Shared.ActiveModalSubTab, 0, MaxTabIndex);
+
+    string TabClass(int index) => ActiveTab == index ? "hm-tab-btn is-active" : "hm-tab-btn";
+
+    static void SelectTab(int index) =>
+        WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, Math.Clamp(index, 0, MaxTabIndex));
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+}

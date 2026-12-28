@@ -1,0 +1,180 @@
+@using MyCoolHarness.MainProject.Services.Platform
+@inherits HarnessComponentBase
+<AppearanceAndWindowTabCss />
+
+<div class="hm-shell appearance-tab-root">
+    <div class="hm-scroll">
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="appearance-card-stack">
+                <h4 class="hm-section-title">@Strings.SettingLanguage</h4>
+                <div class="hm-field">
+                    <CoreSelect Value="@Settings.Language.Value"
+                                ValueChanged="HandleLanguageChanged">
+                        <option value="@LocManager.SystemLanguage">@Strings.LanguageSystem</option>
+                        <option value="tr">Türkçe</option>
+                        <option value="en">English</option>
+                        @foreach ((string code, string name) in LocManager.Available)
+                        {
+                            if (!string.Equals(code, "tr", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(code, "en", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <option value="@(code)">@name</option>
+                            }
+                        }
+                    </CoreSelect>
+                </div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="appearance-card-stack">
+                <h4 class="hm-section-title">@Strings.SettingsTheme</h4>
+                <div class="appearance-theme-grid">
+                    @foreach (AppTheme theme in ThemeManager.All)
+                    {
+                        bool isSelected = string.Equals(ThemeManager.Current.Key, theme.Key, StringComparison.OrdinalIgnoreCase);
+                        string displayLabel = string.Equals(theme.Key, AppThemes.StudioAlabaster.Key, StringComparison.OrdinalIgnoreCase)
+                            ? Strings.ThemeStudioAlabaster
+                            : Strings.ThemeStudioObsidian;
+                        string swatchStyle = $"background:linear-gradient(135deg, {theme.BackgroundBase.ToRgbaHex(true)} 45%, {theme.Primary.ToRgbaHex(true)} 100%);";
+
+                        <CoreButton Appearance="ControlAppearance.Bare"
+                                    CustomClass="@(isSelected ? "appearance-theme-card is-selected" : "appearance-theme-card")"
+                                    OnClick="@(() => HandleThemeSelected(theme.Key))">
+                            <span>@displayLabel</span>
+                            <span class="appearance-swatch" style="@swatchStyle"></span>
+                        </CoreButton>
+                    }
+                </div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="appearance-card-stack">
+                <h4 class="hm-section-title">@Strings.SettingsMinimumAlpha</h4>
+                <span class="hm-muted">@Strings.SettingsMinimumAlphaDesc</span>
+                <div class="hm-row">
+                    <div class="hm-grow hm-field">
+                        <CoreInput Type="number" min="0" max="255" @bind-Value="_alphaText" />
+                    </div>
+                    <PrimaryButton OnClick="HandleApplyAlpha">@Strings.ButtonApply</PrimaryButton>
+                </div>
+            </div>
+        </CoreCard>
+
+        <CoreCard Background="@AppColors.SurfaceNormal"
+                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                  BackdropFilter="none"
+                  Shadow="none">
+            <div class="appearance-card-stack">
+                <h4 class="hm-section-title">@Strings.SettingsDefaultWorkingDir</h4>
+                <div class="hm-row">
+                    <div class="hm-grow hm-field">
+                        <CoreInput Placeholder="@AppPaths.DefaultWorkspaceDirectory" @bind-Value="_defaultWorkingDir" />
+                    </div>
+                    <SecondaryButton OnClick="BrowseDefaultWorkingDirAsync">@Strings.ButtonBrowse</SecondaryButton>
+                    <PrimaryButton OnClick="HandleSaveDefaultWorkingDir">@Strings.ButtonSave</PrimaryButton>
+                </div>
+                <div class="hm-row">
+                    <SecondaryButton OnClick="HandleResetWindowBounds">@Strings.SettingsResetWindowBounds</SecondaryButton>
+                </div>
+            </div>
+        </CoreCard>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+        }
+    </div>
+</div>
+
+@code {
+    string _alphaText = string.Empty;
+    string _defaultWorkingDir = string.Empty;
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _alphaText = Settings.MinimumClickableAlpha.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _defaultWorkingDir = Settings.DefaultWorkingDirectory.Value ?? string.Empty;
+    }
+
+    void HandleLanguageChanged(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return;
+        }
+
+        var result = ApplicationServices.ChangeLanguage(code, persist: true);
+        SetStatus(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void HandleThemeSelected(string themeKey)
+    {
+        ThemeManager.ApplyByName(themeKey);
+        Settings.ThemeName.Value = themeKey;
+        var result = ApplicationServices.SaveSettings();
+        SetStatus(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void HandleApplyAlpha()
+    {
+        if (!ModalPipeHelpers.TryParseIntInRange(_alphaText, byte.MinValue, byte.MaxValue, out int parsed))
+        {
+            SetStatus(Strings.ValidationAlphaRange, isError: true);
+            return;
+        }
+
+        byte alpha = (byte)parsed;
+        Settings.MinimumClickableAlpha.Value = alpha;
+        DesktopWindowBridge.SetMinimumClickableAlpha(alpha);
+        var result = ApplicationServices.SaveSettings();
+        SetStatus(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    async Task BrowseDefaultWorkingDirAsync()
+    {
+        string? folder = await DesktopWindowBridge.PickFolderAsync(Strings.SettingsDefaultWorkingDir, _defaultWorkingDir);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            _defaultWorkingDir = folder;
+        }
+    }
+
+    void HandleSaveDefaultWorkingDir()
+    {
+        Settings.DefaultWorkingDirectory.Value = _defaultWorkingDir.Trim();
+        var result = ApplicationServices.SaveSettings();
+        SetStatus(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void HandleResetWindowBounds()
+    {
+        Settings.MainWindowBounds.Value = string.Empty;
+        var result = ApplicationServices.SaveSettings();
+        SetStatus(result.Succeeded ? Strings.SettingsSaved : string.Format(Strings.ErrorSettingsSave, result.Error?.Message), !result.Succeeded);
+    }
+
+    void SetStatus(string message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
+    }
+}

@@ -1,0 +1,346 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+@inherits CoreElement
+@implements IDisposable
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<ComposerBarCss />
+
+<section class="composer-shell @(_isDragOver ? "is-drag-over" : "")"
+         @ref="NativeElement"
+         @ondragenter="HandleDragEnter"
+         @ondragleave="HandleDragLeave"
+         @ondrop="HandleDragLeave">
+
+    <SlashSkillPopover IsOpen="@_isSlashOpen"
+                       Query="@_slashQuery"
+                       SelectedIndex="@_selectedSkillIndex"
+                       OnSelectSkill="InsertSelectedSkillAsync" />
+
+    @if (_isDragOver)
+    {
+        <div class="composer-drop-overlay">@Strings.ComposerDropOverlay</div>
+    }
+
+    <div class="composer-surface">
+        @if (IsActiveSessionEphemeral)
+        {
+            <div class="composer-ephemeral-banner">🛡 @Strings.ComposerEphemeralNotice</div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_localError))
+        {
+            <div class="composer-error-banner">
+                <span>@_localError</span>
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="composer-error-dismiss"
+                            OnClick="ClearLocalError">
+                    ✕
+                </CoreButton>
+            </div>
+        }
+
+        <AttachmentStrip Items="@_attachments" OnRemove="RemoveAttachment" />
+
+        <CoreInput @ref="_composerInput"
+                   Multiline="true"
+                   AutoGrow="true"
+                   MaxHeightPx="220"
+                   Rows="2"
+                   Placeholder="@Strings.ComposerPlaceholder"
+                   Value="@_draftText"
+                   ValueChanged="HandleDraftChanged"
+                   PreventDefaultKeys="@ActiveBlockedKeys"
+                   AllowShiftBypass="true"
+                   OnKeyDown="HandleKeyDownAsync"
+                   CustomClass="composer-textarea" />
+
+        <div class="composer-toolbar">
+            <div class="composer-toolbar-left">
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="composer-tool-btn"
+                            title="@Strings.ComposerAttachFile"
+                            OnClick="PickFilesAsync">
+                    📎 @Strings.ComposerAttachFile
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="composer-tool-btn"
+                            title="@Strings.ComposerPasteImage"
+                            OnClick="PasteClipboardImageAsync">
+                    🖼
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="composer-tool-btn"
+                            title="@Strings.ComposerCaptureScreen"
+                            OnClick="CaptureScreenAsync">
+                    📷
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="composer-tool-btn composer-rules-btn"
+                            title="@Strings.HeaderRulesAndSkills"
+                            OnClick="OpenRulesModal">
+                    📜 @RulesBadgeLabel
+                </CoreButton>
+            </div>
+
+            <div class="composer-toolbar-right">
+                <span class="composer-shortcut-hint">@Strings.ComposerShortcutHint</span>
+
+                @if (IsAgentBusy)
+                {
+                    <DangerButton CustomClass="composer-send-btn" OnClick="StopActiveTurnAsync">
+                        ■ @Strings.ComposerStop
+                    </DangerButton>
+                }
+                else
+                {
+                    <PrimaryButton CustomClass="composer-send-btn"
+                                   Disabled="@(!CanSubmit)"
+                                   OnClick="SubmitAsync">
+                        ↑ @Strings.ComposerSend
+                    </PrimaryButton>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+@code {
+    const bool IsLogEnabled = true;
+    static readonly IReadOnlyList<string> DefaultBlockedKeys = ["Enter"];
+    static readonly IReadOnlyList<string> SlashBlockedKeys = ["Enter", "ArrowUp", "ArrowDown", "Escape"];
+
+    /// <summary>Raised when the user submits a prompt message and queued attachments.</summary>
+    [Parameter] public EventCallback<(string Text, IReadOnlyList<AttachmentItem> Attachments)> OnSendMessage { get; set; }
+
+    CoreInput? _composerInput;
+    IAsyncDisposable? _fileDropSubscription;
+    readonly List<AttachmentItem> _attachments = [];
+    string _draftText = string.Empty, _slashQuery = string.Empty;
+    string? _localError;
+    int _selectedSkillIndex;
+    bool _isSlashOpen, _isDragOver, _subscribed;
+
+    IReadOnlyList<string> ActiveBlockedKeys => _isSlashOpen ? SlashBlockedKeys : DefaultBlockedKeys;
+    bool IsAgentBusy => HarnessWorkspaceStore.Shared.IsAgentBusy;
+    bool IsActiveSessionEphemeral => HarnessWorkspaceStore.Shared.ActiveSession?.IsEphemeral == true;
+    bool CanSubmit => !IsAgentBusy && (!string.IsNullOrWhiteSpace(_draftText) || _attachments.Count > 0);
+    string RulesBadgeLabel => HarnessWorkspaceStore.Shared.RulesSnapshot.ActiveEnabledCount is var count && count > 0
+        ? string.Format(Strings.AgentsMdActiveBadge, count)
+        : Strings.AgentsMdNoneBadge;
+
+    protected override void OnInitialized()
+    {
+        if (_subscribed) return;
+        HarnessWorkspaceStore.Shared.StateChanged += HandleExternalStateChanged;
+        LocManager.LanguageChanged += HandleExternalStateChanged;
+        _subscribed = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { _fileDropSubscription = await DomElement.AttachFileDropAsync(HandleDroppedFilesAsync); }
+        catch (Exception ex) { Log($"ComposerBar file drop attach failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); }
+    }
+
+    /// <summary>Populates the composer input with the supplied text and restores keyboard focus.</summary>
+    /// <param name="text">Text to place in the composer draft.</param>
+    public async Task SetDraftTextAsync(string text)
+    {
+        _draftText = text ?? string.Empty;
+        UpdateSlashState(_draftText);
+        StateHasChanged();
+        await FocusInputSafeAsync();
+    }
+
+    /// <summary>Moves keyboard focus back into the multiline composer input.</summary>
+    public Task FocusInputSafeAsync() => _composerInput is null ? Task.CompletedTask : _composerInput.FocusAsync(preventScroll: true).AsTask();
+
+    void HandleDraftChanged(string next)
+    {
+        _draftText = next ?? string.Empty;
+        _localError = null;
+        UpdateSlashState(_draftText);
+    }
+
+    void UpdateSlashState(string text)
+    {
+        if (TryExtractSlashQuery(text, out string query))
+        {
+            _slashQuery = query;
+            _isSlashOpen = true;
+            IReadOnlyList<SkillEntry> matches = SlashSkillPopover.FilterActiveSkills(query);
+            _selectedSkillIndex = matches.Count == 0 ? 0 : Math.Clamp(_selectedSkillIndex, 0, matches.Count - 1);
+            return;
+        }
+
+        _isSlashOpen = false;
+        _slashQuery = string.Empty;
+        _selectedSkillIndex = 0;
+    }
+
+    static bool TryExtractSlashQuery(string text, out string query)
+    {
+        query = string.Empty;
+        if (string.IsNullOrEmpty(text)) return false;
+        int tokenStart = Math.Max(text.LastIndexOf(' '), Math.Max(text.LastIndexOf('\n'), text.LastIndexOf('\r'))) + 1;
+        if (tokenStart >= text.Length || text[tokenStart] != '/') return false;
+        query = text[(tokenStart + 1)..];
+        return true;
+    }
+
+    async Task HandleKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (_isSlashOpen)
+        {
+            IReadOnlyList<SkillEntry> matches = SlashSkillPopover.FilterActiveSkills(_slashQuery);
+            switch (args.Key)
+            {
+                case "ArrowDown" when matches.Count > 0: _selectedSkillIndex = (_selectedSkillIndex + 1) % matches.Count; return;
+                case "ArrowUp" when matches.Count > 0: _selectedSkillIndex = (_selectedSkillIndex - 1 + matches.Count) % matches.Count; return;
+                case "Escape": _isSlashOpen = false; return;
+                case "Enter" when !args.ShiftKey && matches.Count > 0:
+                    await InsertSelectedSkillAsync(matches[Math.Clamp(_selectedSkillIndex, 0, matches.Count - 1)]);
+                    return;
+            }
+        }
+
+        if (string.Equals(args.Key, "Enter", StringComparison.Ordinal) && !args.ShiftKey) await SubmitAsync();
+    }
+
+    async Task InsertSelectedSkillAsync(SkillEntry skill)
+    {
+        int lastSeparator = Math.Max(_draftText.LastIndexOf(' '), Math.Max(_draftText.LastIndexOf('\n'), _draftText.LastIndexOf('\r')));
+        _draftText = $"{(lastSeparator >= 0 ? _draftText[..(lastSeparator + 1)] : string.Empty)}/{skill.Id} ";
+        _isSlashOpen = false;
+        _slashQuery = string.Empty;
+        _selectedSkillIndex = 0;
+        await FocusInputSafeAsync();
+    }
+
+    async Task SubmitAsync()
+    {
+        if (!CanSubmit || EnsureActiveSession() is not { } session) return;
+        string prompt = _draftText.Trim();
+        List<AttachmentItem> payload = [.. _attachments];
+        _draftText = string.Empty;
+        _attachments.Clear();
+        _isSlashOpen = false;
+        _slashQuery = string.Empty;
+        _localError = null;
+
+        if (OnSendMessage.HasDelegate) await OnSendMessage.InvokeAsync((prompt, payload));
+        else await AgentLoopService.Shared.SendUserMessageAsync(session, prompt, payload);
+    }
+
+    async Task StopActiveTurnAsync()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session) await AgentLoopService.Shared.CancelActiveTurnAsync(session.Id);
+    }
+
+    async Task PickFilesAsync()
+    {
+        IReadOnlyList<string> paths = await DesktopWindowBridge.PickFilesAsync(Strings.ComposerAttachFile, allowMultiple: true);
+        DesktopWindowBridge.RestoreMainWindowFocus();
+        if (paths.Count == 0) { await FocusInputSafeAsync(); return; }
+        if (EnsureActiveSession() is not { } session) return;
+
+        foreach (string path in paths)
+        {
+            try { _attachments.Add(await SessionAttachmentService.Shared.AddAttachmentFromFileAsync(session.Id, session.IsEphemeral, path)); }
+            catch (Exception ex) { _localError = string.Format(Strings.ComposerAttachmentFailed, ex.Message); }
+        }
+
+        StateHasChanged();
+        await FocusInputSafeAsync();
+    }
+
+    async Task PasteClipboardImageAsync()
+    {
+        var image = await DesktopWindowBridge.ReadClipboardImageAsync();
+        if (image is null) { _localError = Strings.ComposerNoClipboardImage; return; }
+        if (EnsureActiveSession() is { } session)
+            await TryAddBytesAttachmentAsync(session, image.Value.SuggestedFileName, image.Value.Bytes, image.Value.MimeType);
+    }
+
+    async Task CaptureScreenAsync()
+    {
+        var shot = await DesktopWindowBridge.CaptureScreenAsync();
+        if (shot is null) { _localError = Strings.ComposerScreenCaptureFailed; return; }
+        if (EnsureActiveSession() is { } session)
+            await TryAddBytesAttachmentAsync(session, $"screenshot-{DateTime.UtcNow:HHmmss}.png", shot.Value.PngBytes, "image/png");
+    }
+
+    async Task HandleDroppedFilesAsync(DroppedFilePayload[] files)
+    {
+        _isDragOver = false;
+        if (EnsureActiveSession() is { } session)
+        {
+            foreach (DroppedFilePayload file in files)
+            {
+                try { await TryAddBytesAttachmentAsync(session, file.Name, Convert.FromBase64String(file.Base64), file.MimeType); }
+                catch (Exception ex) { _localError = string.Format(Strings.ComposerAttachmentFailed, ex.Message); }
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task TryAddBytesAttachmentAsync(HarnessSession session, string fileName, byte[] bytes, string? mimeType)
+    {
+        try
+        {
+            _attachments.Add(await SessionAttachmentService.Shared.AddAttachmentFromBytesAsync(session.Id, session.IsEphemeral, fileName, bytes, mimeType));
+            _localError = null;
+        }
+        catch (Exception ex)
+        {
+            _localError = string.Format(Strings.ComposerAttachmentFailed, ex.Message);
+        }
+    }
+
+    HarnessSession? EnsureActiveSession()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } existing) return existing;
+        if (SessionCryptoService.Shared.ActiveMode == SessionEncryptionMode.UserPassword && !SessionCryptoService.Shared.IsPasswordVaultUnlocked)
+        {
+            _localError = Strings.ComposerNoActiveSession;
+            WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, 0);
+            return null;
+        }
+
+        return HarnessWorkspaceStore.Shared.CreateNewSession(isEphemeral: false);
+    }
+
+    void RemoveAttachment(AttachmentItem item) => _attachments.RemoveAll(a => string.Equals(a.Id, item.Id, StringComparison.Ordinal));
+    void ClearLocalError() => _localError = null;
+    void HandleDragEnter() => _isDragOver = true;
+    void HandleDragLeave() => _isDragOver = false;
+    void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+    void HandleExternalStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (!_subscribed) return;
+        HarnessWorkspaceStore.Shared.StateChanged -= HandleExternalStateChanged;
+        LocManager.LanguageChanged -= HandleExternalStateChanged;
+        _subscribed = false;
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (_fileDropSubscription is not null)
+        {
+            await _fileDropSubscription.DisposeAsync();
+            _fileDropSubscription = null;
+        }
+
+        Dispose();
+        await base.DisposeAsync();
+    }
+}

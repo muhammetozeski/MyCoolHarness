@@ -1,0 +1,151 @@
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+@inherits HarnessComponentBase
+<MultiAgentsMdTabCss />
+
+<div class="hm-shell agents-tab-root">
+    <CoreCard Background="@AppColors.SurfaceSubtle"
+              Padding="@($"{AppMeasures.Space.Px12}px")"
+              BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+              BackdropFilter="none"
+              Shadow="none">
+        <div class="hm-row-between">
+            <CoreSwitch Checked="@Settings.AutoLoadWorkspaceAgentsMd.Value"
+                        CheckedChanged="HandleAutoLoadChanged"
+                        Label="@Strings.AgentsMdAutoLoadLabel"
+                        Description="@Strings.AgentsMdAutoLoadDesc" />
+            <div class="hm-row">
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="hm-compact-btn"
+                            OnClick="HandleRefresh">
+                    @Strings.ButtonRefresh
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="hm-compact-btn is-primary"
+                            OnClick="HandleAddRuleFilesAsync">
+                    + @Strings.AgentsMdAddFile
+                </CoreButton>
+            </div>
+        </div>
+    </CoreCard>
+
+    <div class="hm-muted">@Strings.AgentsMdOrderHint</div>
+
+    <div class="hm-scroll">
+        @{
+            RuleCatalogSnapshot snapshot = HarnessWorkspaceStore.Shared.RulesSnapshot;
+            IReadOnlyList<RuleFileEntry> entries = snapshot.Entries;
+            List<string> manualPaths = [.. entries.Where(static e => !e.IsWorkspaceAuto).Select(static e => e.FullPath)];
+        }
+        @if (entries.Count == 0)
+        {
+            <div class="hm-empty">@Strings.AgentsMdEmpty</div>
+        }
+        else
+        {
+            @foreach (RuleFileEntry entry in entries)
+            {
+                int manualIndex = entry.IsWorkspaceAuto ? -1 : manualPaths.FindIndex(p => string.Equals(p, entry.FullPath, StringComparison.OrdinalIgnoreCase));
+                bool canMoveUp = !entry.IsWorkspaceAuto && manualIndex > 0;
+                bool canMoveDown = !entry.IsWorkspaceAuto && manualIndex >= 0 && manualIndex < manualPaths.Count - 1;
+                Color cardBg = entry.IsEnabled && entry.Exists ? AppColors.SurfaceNormal : AppColors.SurfaceSubtle;
+
+                <CoreCard Background="@cardBg"
+                          Padding="@($"{AppMeasures.Space.Px12}px")"
+                          BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                          BackdropFilter="none"
+                          Shadow="none">
+                    <div class="agents-entry-layout">
+                        <div class="hm-grow agents-entry-meta">
+                            <div class="hm-row">
+                                <span class="agents-entry-name">@entry.DisplayName</span>
+                                <CoreChip Text="@(entry.IsWorkspaceAuto ? Strings.AgentsMdSourceWorkspace : Strings.AgentsMdSourceManual)"
+                                          Background="@(entry.IsWorkspaceAuto ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
+                                          TextColor="@AppColors.TextPrimary"
+                                          PaddingX="8"
+                                          PaddingY="2"
+                                          FontSize="@AppMeasures.Font.XSmall" />
+                                @if (!entry.Exists)
+                                {
+                                    <CoreChip Text="@Strings.AgentsMdFileMissing"
+                                              Background="@AppColors.ErrorDark"
+                                              TextColor="@AppColors.TextOnDanger"
+                                              PaddingX="8"
+                                              PaddingY="2"
+                                              FontSize="@AppMeasures.Font.XSmall" />
+                                }
+                            </div>
+                            <span class="hm-mono">@entry.FullPath</span>
+                            <div class="hm-row">
+                                <span class="hm-muted">@string.Format(Strings.LabelCharsCount, entry.CharCount)</span>
+                                <span class="hm-muted">·</span>
+                                <span class="hm-muted">@string.Format(Strings.LabelTokensCount, entry.EstimatedTokens)</span>
+                            </div>
+                        </div>
+
+                        <div class="hm-row agents-entry-actions">
+                            <CoreSwitch Checked="@entry.IsEnabled"
+                                        CheckedChanged="@((bool enabled) => HandleToggleRule(entry.FullPath, enabled))"
+                                        Label="@(entry.IsEnabled ? Strings.LabelEnabled : Strings.LabelDisabled)" />
+                            @if (!entry.IsWorkspaceAuto)
+                            {
+                                <CoreButton Appearance="ControlAppearance.Bare"
+                                            CustomClass="hm-compact-btn"
+                                            Disabled="@(!canMoveUp)"
+                                            OnClick="@(() => RuleCatalogService.Shared.MoveRuleFile(entry.FullPath, -1))">
+                                    ▲
+                                </CoreButton>
+                                <CoreButton Appearance="ControlAppearance.Bare"
+                                            CustomClass="hm-compact-btn"
+                                            Disabled="@(!canMoveDown)"
+                                            OnClick="@(() => RuleCatalogService.Shared.MoveRuleFile(entry.FullPath, 1))">
+                                    ▼
+                                </CoreButton>
+                                <CoreButton Appearance="ControlAppearance.Bare"
+                                            CustomClass="hm-compact-btn is-danger"
+                                            OnClick="@(() => RuleCatalogService.Shared.RemoveRuleFile(entry.FullPath))">
+                                    @Strings.ButtonRemove
+                                </CoreButton>
+                            }
+                        </div>
+                    </div>
+                </CoreCard>
+            }
+        }
+    </div>
+
+    <div class="hm-footer">
+        <div class="hm-row">
+            <CoreChip Text="@(snapshot.ActiveEnabledCount > 0 ? string.Format(Strings.AgentsMdActiveBadge, snapshot.ActiveEnabledCount) : Strings.AgentsMdNoneBadge)"
+                      Background="@(snapshot.ActiveEnabledCount > 0 ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
+                      TextColor="@AppColors.TextPrimary"
+                      PaddingX="10"
+                      PaddingY="4" />
+            <CoreChip Text="@string.Format(Strings.LabelTokensCount, snapshot.TotalEstimatedTokens)"
+                      Background="@AppColors.SurfaceStrong"
+                      TextColor="@AppColors.TextSecondary"
+                      PaddingX="10"
+                      PaddingY="4" />
+        </div>
+        <span class="hm-mono agents-footer-dir">@snapshot.WorkingDirectory</span>
+    </div>
+</div>
+
+@code {
+    static void HandleAutoLoadChanged(bool enabled) =>
+        RuleCatalogService.Shared.SetAutoLoadWorkspaceAgentsMd(enabled);
+
+    static void HandleRefresh() => HarnessWorkspaceStore.Shared.RefreshCatalogs();
+
+    static void HandleToggleRule(string fullPath, bool enabled) =>
+        RuleCatalogService.Shared.SetRuleEnabled(fullPath, enabled);
+
+    async Task HandleAddRuleFilesAsync()
+    {
+        IReadOnlyList<string> selected = await DesktopWindowBridge.PickFilesAsync(Strings.AgentsMdAddFile, allowMultiple: true, ".md", ".txt");
+        if (selected.Count > 0)
+        {
+            RuleCatalogService.Shared.AddRuleFiles(selected);
+        }
+    }
+}

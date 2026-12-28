@@ -1,0 +1,118 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surface = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceCode = AppColors.SurfaceCode.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+    string textOnDanger = AppColors.TextOnDanger.ToRgbaHex(true);
+}
+
+<style>
+    .attachment-strip {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding-bottom: @(AppMeasures.Space.Px8)px;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .attachment-strip-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .attachment-strip-title {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        font-weight: @AppMeasures.Weight.Medium;
+    }
+
+    .attachment-strip-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .attachment-card {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px8)px;
+        background: @surface;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        max-width: @(AppMeasures.Size.Px280)px;
+    }
+
+    .attachment-thumb {
+        width: @(AppMeasures.Size.Px40)px;
+        height: @(AppMeasures.Size.Px40)px;
+        object-fit: cover;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        flex-shrink: 0;
+        display: block;
+    }
+
+    .attachment-kind-box {
+        width: @(AppMeasures.Size.Px40)px;
+        height: @(AppMeasures.Size.Px40)px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: @surfaceCode;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        color: @textMuted;
+        flex-shrink: 0;
+    }
+
+    .attachment-meta {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px2)px;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .attachment-name {
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textPrimary;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .attachment-sub {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        flex-wrap: wrap;
+    }
+
+    .attachment-remove-btn {
+        width: @(AppMeasures.Size.Px22)px;
+        height: @(AppMeasures.Size.Px22)px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        border-radius: @(AppMeasures.Radius.Circular)%;
+        flex-shrink: 0;
+    }
+
+    .attachment-remove-btn:hover {
+        background: @error;
+        border-color: @error;
+        color: @textOnDanger;
+    }
+</style>

@@ -1,0 +1,122 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+@using System.Globalization
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<AttachmentStripCss />
+
+@if (Items.Count > 0)
+{
+    <div class="attachment-strip">
+        <div class="attachment-strip-header">
+            <span class="attachment-strip-title">@string.Format(Strings.AttachmentCount, Items.Count)</span>
+        </div>
+
+        <div class="attachment-strip-list">
+            @foreach (AttachmentItem item in Items)
+            {
+                bool isEphemeral = item.StoragePath.StartsWith(AppConstants.EphemeralAttachmentPrefix, StringComparison.Ordinal);
+                string? dataUri = item.IsVisualImage ? GetPreviewDataUri(item) : null;
+
+                <div class="attachment-card" @key="item.Id" title="@item.FileName">
+                    @if (!string.IsNullOrEmpty(dataUri))
+                    {
+                        <img class="attachment-thumb" src="@dataUri" alt="@item.FileName" />
+                    }
+                    else
+                    {
+                        <div class="attachment-kind-box">@(item.IsVisualImage ? "🖼" : IsPdf(item) ? "PDF" : "📄")</div>
+                    }
+
+                    <div class="attachment-meta">
+                        <span class="attachment-name">@item.FileName</span>
+                        <div class="attachment-sub">
+                            <span>@FormatSize(item.SizeBytes)</span>
+                            <span>@item.MimeType</span>
+                            @if (isEphemeral)
+                            {
+                                <CoreChip Text="@Strings.AttachmentEphemeralBadge"
+                                          Background="@AppColors.SurfaceTintAccent"
+                                          TextColor="@AppColors.TextPrimary"
+                                          PaddingX="@AppMeasures.Space.Px4"
+                                          PaddingY="@AppMeasures.Space.Px2"
+                                          FontSize="@AppMeasures.Font.XSmall" />
+                            }
+                        </div>
+                    </div>
+
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="attachment-remove-btn"
+                                title="@Strings.AttachmentRemove"
+                                aria-label="@Strings.AttachmentRemove"
+                                OnClick="() => RemoveAsync(item)">
+                        ✕
+                    </CoreButton>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Gets or sets queued attachments displayed above the composer input.</summary>
+    [Parameter] public IReadOnlyList<AttachmentItem> Items { get; set; } = [];
+
+    /// <summary>Raised when the user clicks the remove button on an attachment.</summary>
+    [Parameter] public EventCallback<AttachmentItem> OnRemove { get; set; }
+
+    readonly Dictionary<string, string> _previewCache = new(StringComparer.Ordinal);
+
+    protected override void OnParametersSet()
+    {
+        if (_previewCache.Count == 0)
+        {
+            return;
+        }
+
+        HashSet<string> activeIds = new(Items.Select(static i => i.Id), StringComparer.Ordinal);
+        List<string> staleKeys = [.. _previewCache.Keys.Where(k => !activeIds.Contains(k))];
+        foreach (string key in staleKeys)
+        {
+            _previewCache.Remove(key);
+        }
+    }
+
+    string? GetPreviewDataUri(AttachmentItem item)
+    {
+        if (_previewCache.TryGetValue(item.Id, out string? cached))
+        {
+            return cached;
+        }
+
+        if (SessionAttachmentService.Shared.TryReadBase64Payload(item, out string base64, out string mime))
+        {
+            string uri = $"data:{mime};base64,{base64}";
+            _previewCache[item.Id] = uri;
+            return uri;
+        }
+
+        _previewCache[item.Id] = string.Empty;
+        return null;
+    }
+
+    static bool IsPdf(AttachmentItem item) =>
+        string.Equals(item.MimeType, "application/pdf", StringComparison.OrdinalIgnoreCase);
+
+    static string FormatSize(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return string.Format(Strings.LabelBytesCount, bytes);
+        }
+
+        if (bytes < 1024 * 1024)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0.0} KB");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024.0):0.0} MB");
+    }
+
+    Task RemoveAsync(AttachmentItem item) =>
+        OnRemove.HasDelegate ? OnRemove.InvokeAsync(item) : Task.CompletedTask;
+}

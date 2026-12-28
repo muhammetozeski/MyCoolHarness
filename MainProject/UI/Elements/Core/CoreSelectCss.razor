@@ -1,0 +1,49 @@
+@{
+    string bg = AppColors.Control.ToRgbaHex(true);
+    string bgHover = AppColors.ControlHover.ToRgbaHex(true);
+    string bgDisabled = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string border = AppColors.ControlBorder.ToRgbaHex(true);
+    string focus = AppColors.Primary.ToRgbaHex(true);
+    string optionBg = AppColors.SurfaceElevated.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+}
+
+<style>
+    .core-select {
+        appearance: auto;
+        font-family: @AppMeasures.Font.SystemStack;
+        font-size: @(AppMeasures.Font.Normal)px;
+        line-height: @AppMeasures.LineHeight.Snug;
+        color: @textPrimary;
+        background-color: @bg;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px10)px;
+        box-sizing: border-box;
+        cursor: pointer;
+        outline: none;
+        transition: border-color @(AppMeasures.Duration.Instant)s ease, background-color @(AppMeasures.Duration.Instant)s ease;
+    }
+
+    .core-select:hover:not(:disabled) {
+        background-color: @bgHover;
+    }
+
+    .core-select:focus-visible,
+    .core-select:focus {
+        border-color: @focus;
+        box-shadow: 0 0 0 2px @focus;
+    }
+
+    .core-select:disabled {
+        background-color: @bgDisabled;
+        color: @textMuted;
+        cursor: not-allowed;
+    }
+
+    .core-select option {
+        background-color: @optionBg;
+        color: @textPrimary;
+    }
+</style>

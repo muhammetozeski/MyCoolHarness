@@ -1,0 +1,64 @@
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string primaryLight = AppColors.PrimaryLight.ToRgbaHex(true);
+    string textOnAccent = AppColors.TextOnAccent.ToRgbaHex(true);
+}
+
+<style>
+    .tool-modal-shell {
+        min-height: 0;
+    }
+
+    .tool-cat-pill {
+        background: @surfaceStrong;
+        color: @textSecondary;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Pill)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px12)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        cursor: pointer;
+    }
+
+    .tool-cat-pill.is-active {
+        background: @primary;
+        color: @textOnAccent;
+        border-color: @primaryLight;
+    }
+
+    .tool-row-layout {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px12)px;
+    }
+
+    .tool-meta {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .tool-name {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+        font-family: @AppMeasures.Font.MonoStack;
+    }
+
+    .tool-name.is-disabled {
+        color: @textMuted;
+        text-decoration: line-through;
+    }
+
+    .tool-switches {
+        flex-shrink: 0;
+        gap: @(AppMeasures.Space.Px16)px;
+    }
+</style>

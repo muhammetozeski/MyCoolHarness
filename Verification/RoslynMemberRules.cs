@@ -84,6 +84,21 @@ static class RoslynMemberRules
         }
     }
 
+    /// <summary>Flags every C# null-forgiving (<c>!</c>) operator expression so nullable values are handled explicitly.</summary>
+    /// <param name="file">Parsed C# source file.</param>
+    /// <param name="violations">Destination violation list.</param>
+    public static void CheckNoNullForgiving(ParsedCsFile file, List<AuditViolation> violations)
+    {
+        foreach (PostfixUnaryExpressionSyntax node in file.Root.DescendantNodes().OfType<PostfixUnaryExpressionSyntax>())
+        {
+            if (node.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                violations.Add(new AuditViolation("NO-NULL-FORGIVING", file.RelativePath, RoslynCodeAuditor.GetLine(node),
+                    "Null-forgiving operator '!' is forbidden; validate for null explicitly."));
+            }
+        }
+    }
+
     /// <summary>Flags non-capturing lambdas and non-instance-using helper methods that are missing <c>static</c>.</summary>
     /// <param name="file">Parsed C# source file.</param>
     /// <param name="violations">Destination violation list.</param>

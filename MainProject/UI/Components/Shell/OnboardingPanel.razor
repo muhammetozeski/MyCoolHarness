@@ -1,0 +1,216 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+
+<OnboardingPanelCss />
+
+<section class="onboarding-shell">
+    <div class="onboarding-inner">
+        <div class="onboarding-hero">
+            <h1 class="onboarding-title">@Strings.OnboardingTitle</h1>
+            <p class="onboarding-subtitle">@Strings.OnboardingSubtitle</p>
+        </div>
+
+        <div class="onboarding-grid">
+            <CoreCard Background="@AppColors.SurfaceNormal"
+                      Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)}")"
+                      CustomClass="onboarding-card">
+                <div class="onboarding-card-body">
+                    <div class="onboarding-card-header">
+                        <span class="onboarding-card-icon">🌐</span>
+                        <span class="onboarding-card-title">@Strings.OnboardingStepProvider</span>
+                    </div>
+                    <p class="onboarding-card-desc">@Strings.OnboardingStepProviderDesc</p>
+                    <CoreChip Text="@AiStudioStatusText"
+                              Background="@(IsAiStudioReady ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
+                              TextColor="@(IsAiStudioReady ? AppColors.TextSuccess : AppColors.TextWarning)"
+                              PaddingX="@AppMeasures.Space.Px10"
+                              PaddingY="@AppMeasures.Space.Px4"
+                              FontSize="@AppMeasures.Font.Small" />
+                    <div class="onboarding-card-actions">
+                        <PrimaryButton CustomClass="onboarding-btn" OnClick="OpenAiStudioWindowAsync">
+                            @Strings.ProviderOpenAiStudio
+                        </PrimaryButton>
+                        <SecondaryButton CustomClass="onboarding-btn" OnClick="OpenProviderSettings">
+                            @Strings.OnboardingConfigureProviders
+                        </SecondaryButton>
+                    </div>
+                </div>
+            </CoreCard>
+
+            <CoreCard Background="@AppColors.SurfaceNormal"
+                      Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)}")"
+                      CustomClass="onboarding-card">
+                <div class="onboarding-card-body">
+                    <div class="onboarding-card-header">
+                        <span class="onboarding-card-icon">📜</span>
+                        <span class="onboarding-card-title">@Strings.TabMultiAgentsMd</span>
+                    </div>
+                    <p class="onboarding-card-desc">@RulesSummaryText</p>
+                    <CoreChip Text="@RulesBadgeText"
+                              Background="@(ActiveRulesCount > 0 ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
+                              TextColor="@(ActiveRulesCount > 0 ? AppColors.TextSuccess : AppColors.TextMuted)"
+                              PaddingX="@AppMeasures.Space.Px10"
+                              PaddingY="@AppMeasures.Space.Px4"
+                              FontSize="@AppMeasures.Font.Small" />
+                    <div class="onboarding-card-actions">
+                        <PrimaryButton CustomClass="onboarding-btn" OnClick="AddAgentsMdFilesAsync">
+                            ＋ @Strings.AgentsMdAddFile
+                        </PrimaryButton>
+                        <SecondaryButton CustomClass="onboarding-btn" OnClick="OpenRulesModal">
+                            @Strings.HeaderRulesAndSkills
+                        </SecondaryButton>
+                    </div>
+                </div>
+            </CoreCard>
+
+            <CoreCard Background="@AppColors.SurfaceNormal"
+                      Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)}")"
+                      CustomClass="onboarding-card">
+                <div class="onboarding-card-body">
+                    <div class="onboarding-card-header">
+                        <span class="onboarding-card-icon">📁</span>
+                        <span class="onboarding-card-title">@Strings.OnboardingStepWorkspace</span>
+                    </div>
+                    <p class="onboarding-card-desc onboarding-path-preview" title="@WorkingDirectory">
+                        @(string.IsNullOrWhiteSpace(WorkingDirectory) ? Strings.HeaderNoWorkspace : WorkingDirectory)
+                    </p>
+                    <div class="onboarding-chip-list">
+                        @foreach (string prompt in QuickPrompts)
+                        {
+                            string captured = prompt;
+                            <CoreButton Appearance="ControlAppearance.Compact"
+                                        CustomClass="onboarding-prompt-chip"
+                                        OnClick="() => HandleQuickPromptAsync(captured)">
+                                @prompt
+                            </CoreButton>
+                        }
+                    </div>
+                    <div class="onboarding-card-actions">
+                        <SecondaryButton CustomClass="onboarding-btn" OnClick="PickWorkspaceFolderAsync">
+                            @Strings.HeaderChangeWorkspace
+                        </SecondaryButton>
+                    </div>
+                </div>
+            </CoreCard>
+        </div>
+    </div>
+</section>
+
+@code {
+    static readonly string[] QuickPrompts =
+    [
+        "Analyze project structure and summarize key modules",
+        "Check git status and review uncommitted changes",
+        "Run build and fix any compiler warnings or errors"
+    ];
+
+    /// <summary>Raised when the user clicks a quick-start prompt chip.</summary>
+    [Parameter] public EventCallback<string> OnQuickPromptSelected { get; set; }
+
+    AiStudioBridgeStatus? _aiStudioStatus;
+    bool _bridgeSubscribed;
+
+    string WorkingDirectory => HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+
+    int ActiveRulesCount => HarnessWorkspaceStore.Shared.RulesSnapshot.ActiveEnabledCount;
+
+    int TotalRuleTokens => HarnessWorkspaceStore.Shared.RulesSnapshot.TotalEstimatedTokens;
+
+    bool IsAiStudioReady => _aiStudioStatus?.IsAuthenticated == true;
+
+    string AiStudioStatusText => _aiStudioStatus switch
+    {
+        { IsAuthenticated: true } => Strings.StatusReady,
+        { IsInitialized: true } => Strings.ErrorNotAuthenticated,
+        _ => Strings.ProviderAiStudioWeb
+    };
+
+    string RulesBadgeText => ActiveRulesCount > 0
+        ? string.Format(Strings.AgentsMdActiveBadge, ActiveRulesCount)
+        : Strings.AgentsMdNoneBadge;
+
+    string RulesSummaryText => ActiveRulesCount > 0
+        ? $"{Strings.OnboardingStepWorkspaceDesc} ({string.Format(Strings.LabelTokensCount, TotalRuleTokens)})"
+        : Strings.AgentsMdEmpty;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (!_bridgeSubscribed)
+        {
+            AiStudioBrowserBridge.StatusChanged += HandleStatusChanged;
+            _bridgeSubscribed = true;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        string sessionId = HarnessWorkspaceStore.Shared.ActiveSession?.Id ?? "default";
+        _aiStudioStatus = await AiStudioBrowserBridge.GetStatusAsync(sessionId);
+    }
+
+    void HandleStatusChanged(AiStudioBridgeStatus status)
+    {
+        _aiStudioStatus = status;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    async Task OpenAiStudioWindowAsync()
+    {
+        HarnessSession? session = HarnessWorkspaceStore.Shared.ActiveSession;
+        string sessionId = session?.Id ?? "default";
+        bool inPrivate = session?.IsEphemeral == true || Settings.AiStudioInPrivate.Value;
+        _aiStudioStatus = await AiStudioBrowserBridge.EnsureSessionWindowAsync(sessionId, session?.AiStudioPromptUrl, inPrivate);
+        await AiStudioBrowserBridge.SetWindowVisibilityAsync(sessionId, visible: true);
+    }
+
+    void OpenProviderSettings() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.Settings, 0);
+
+    void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+
+    async Task AddAgentsMdFilesAsync()
+    {
+        IReadOnlyList<string> selectedFiles = await DesktopWindowBridge.PickFilesAsync(
+            Strings.AgentsMdAddFile,
+            allowMultiple: true,
+            "md", "txt");
+        DesktopWindowBridge.RestoreMainWindowFocus();
+
+        if (selectedFiles.Count == 0)
+        {
+            return;
+        }
+
+        RuleCatalogService.Shared.AddRuleFiles(selectedFiles);
+        HarnessWorkspaceStore.Shared.RefreshCatalogs();
+    }
+
+    async Task PickWorkspaceFolderAsync()
+    {
+        string? folder = await DesktopWindowBridge.PickFolderAsync(
+            Strings.HeaderChangeWorkspace,
+            WorkingDirectory);
+        DesktopWindowBridge.RestoreMainWindowFocus();
+
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            HarnessWorkspaceStore.Shared.SetWorkingDirectory(folder);
+        }
+    }
+
+    Task HandleQuickPromptAsync(string prompt) =>
+        OnQuickPromptSelected.HasDelegate ? OnQuickPromptSelected.InvokeAsync(prompt) : Task.CompletedTask;
+
+    public override void Dispose()
+    {
+        if (_bridgeSubscribed)
+        {
+            AiStudioBrowserBridge.StatusChanged -= HandleStatusChanged;
+            _bridgeSubscribed = false;
+        }
+
+        base.Dispose();
+    }
+}

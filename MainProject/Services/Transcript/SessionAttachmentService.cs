@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using MyCoolHarness.MainProject.DataModels;
+using Polly;
+using Polly.Retry;
 
 namespace MyCoolHarness.MainProject.Services.Transcript;
 
@@ -12,9 +14,13 @@ public sealed class SessionAttachmentService
     const bool IsLogEnabled = true;
     const string AttachmentsFolderName = "Attachments";
     const int MaxSafeFileNameLength = 120;
+    const int ReadRetryCount = 2;
+    const int ReadRetryDelayMs = 50;
 
     /// <summary>Shared process-wide session attachment service instance.</summary>
     public static readonly SessionAttachmentService Shared = new();
+
+    static readonly ResiliencePipeline FileReadRetryPipeline = BuildFileReadRetryPipeline();
 
     readonly ConcurrentDictionary<string, EphemeralAttachmentEntry> _ephemeralStore = new(StringComparer.Ordinal);
 
@@ -24,27 +30,32 @@ public sealed class SessionAttachmentService
     /// <param name="fileName">Display filename supplied by the caller or picker.</param>
     /// <param name="rawBytes">Raw payload bytes to inspect and store.</param>
     /// <param name="hintedMimeType">Optional MIME hint used when binary magic detection has no match.</param>
+    /// <param name="cancellationToken">Cancellation token guarding asynchronous file persistence.</param>
     /// <returns>Attachment metadata referencing the saved disk path or ephemeral RAM URI.</returns>
     public async Task<AttachmentItem> AddAttachmentFromBytesAsync(
         string sessionId,
         bool isEphemeral,
         string fileName,
         byte[] rawBytes,
-        string? hintedMimeType = null)
+        string? hintedMimeType = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(rawBytes);
+        cancellationToken.ThrowIfCancellationRequested();
 
         using IDisposable? scope = isEphemeral ? BeginEphemeralScope() : null;
         AttachmentMimeResult detected = AttachmentMimeDetector.DetectAndNormalize(fileName, rawBytes, hintedMimeType);
+        byte[] normalizedBytes = detected.NormalizedBytes ?? [];
         string id = Guid.NewGuid().ToString("N");
         string safeName = SanitizeFileName(detected.NormalizedFileName);
+        string mimeType = string.IsNullOrWhiteSpace(detected.MimeType) ? "application/octet-stream" : detected.MimeType;
         string storagePath;
 
         if (isEphemeral)
         {
             storagePath = $"{AppConstants.EphemeralAttachmentPrefix}{id}";
-            byte[] isolatedCopy = detected.NormalizedBytes.ToArray();
+            byte[] isolatedCopy = normalizedBytes.ToArray();
             _ephemeralStore[storagePath] = new EphemeralAttachmentEntry(sessionId, isolatedCopy);
         }
         else
@@ -53,16 +64,16 @@ public sealed class SessionAttachmentService
             string directory = Path.Combine(AppPaths.SessionsDirectory, safeSessionId, AttachmentsFolderName);
             Directory.CreateDirectory(directory);
             storagePath = Path.Combine(directory, $"{id}_{safeName}");
-            await File.WriteAllBytesAsync(storagePath, detected.NormalizedBytes).ConfigureAwait(false);
-            Log($"[INFO] Saved attachment '{safeName}' ({detected.MimeType}, {detected.NormalizedBytes.Length} bytes) for session '{safeSessionId}'.", isRun: IsLogEnabled);
+            await File.WriteAllBytesAsync(storagePath, normalizedBytes, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            Log($"[INFO] Saved attachment '{safeName}' ({mimeType}, {normalizedBytes.Length} bytes) for session '{safeSessionId}'.", isRun: IsLogEnabled);
         }
 
         return new AttachmentItem
         {
             Id = id,
             FileName = safeName,
-            MimeType = detected.MimeType,
-            SizeBytes = detected.NormalizedBytes.LongLength,
+            MimeType = mimeType,
+            SizeBytes = normalizedBytes.LongLength,
             StoragePath = storagePath,
             IsVisualImage = detected.IsVisualImage,
             Width = detected.Width,
@@ -74,18 +85,32 @@ public sealed class SessionAttachmentService
     /// <summary>Reads a file from disk, normalizes its MIME metadata, and attaches it to the target session.</summary>
     /// <param name="sessionId">Owning session identifier.</param>
     /// <param name="isEphemeral">When true, keeps the loaded bytes exclusively in RAM.</param>
-    /// <param name="sourceFilePath">Absolute path to the source file.</param>
+    /// <param name="sourceFilePath">Fully qualified path to the source file.</param>
+    /// <param name="cancellationToken">Cancellation token guarding asynchronous file reads and writes.</param>
     /// <returns>Attachment metadata referencing the normalized copy.</returns>
-    public async Task<AttachmentItem> AddAttachmentFromFileAsync(string sessionId, bool isEphemeral, string sourceFilePath)
+    public async Task<AttachmentItem> AddAttachmentFromFileAsync(
+        string sessionId,
+        bool isEphemeral,
+        string sourceFilePath,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFilePath);
-        if (!File.Exists(sourceFilePath))
+        string trimmedPath = sourceFilePath.Trim();
+        if (!Path.IsPathFullyQualified(trimmedPath))
         {
-            throw new FileNotFoundException("Attachment source file was not found.", sourceFilePath);
+            throw new ArgumentException("Attachment source file path must be fully qualified.", nameof(sourceFilePath));
         }
 
-        byte[] rawBytes = await File.ReadAllBytesAsync(sourceFilePath).ConfigureAwait(false);
-        return await AddAttachmentFromBytesAsync(sessionId, isEphemeral, Path.GetFileName(sourceFilePath), rawBytes).ConfigureAwait(false);
+        string fullPath = Path.GetFullPath(trimmedPath);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException("Attachment source file was not found.", fullPath);
+        }
+
+        byte[] rawBytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await AddAttachmentFromBytesAsync(sessionId, isEphemeral, Path.GetFileName(fullPath), rawBytes, cancellationToken: cancellationToken)
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Reads raw bytes for an attachment from either the ephemeral RAM store or its persisted disk path.</summary>
@@ -113,13 +138,30 @@ public sealed class SessionAttachmentService
             return false;
         }
 
-        if (!File.Exists(item.StoragePath))
+        string trimmedPath = item.StoragePath.Trim();
+        if (!Path.IsPathFullyQualified(trimmedPath))
         {
+            Log($"[WARN] Rejected relative attachment storage path '{trimmedPath}'.", LogLevel.Warning, isRun: IsLogEnabled);
             return false;
         }
 
-        bytes = File.ReadAllBytes(item.StoragePath);
-        return true;
+        try
+        {
+            string fullPath = Path.GetFullPath(trimmedPath);
+            if (!File.Exists(fullPath))
+            {
+                return false;
+            }
+
+            bytes = FileReadRetryPipeline.Execute(static path => File.ReadAllBytes(path), fullPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log($"[WARN] Failed reading attachment '{trimmedPath}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            bytes = [];
+            return false;
+        }
     }
 
     /// <summary>Reads an attachment payload and encodes it as Base64 alongside its canonical MIME type.</summary>
@@ -137,7 +179,7 @@ public sealed class SessionAttachmentService
         }
 
         base64 = Convert.ToBase64String(bytes);
-        mimeType = item.MimeType;
+        mimeType = item.MimeType ?? string.Empty;
         return true;
     }
 
@@ -164,7 +206,7 @@ public sealed class SessionAttachmentService
         }
     }
 
-    static string SanitizeFileName(string fileName)
+    static string SanitizeFileName(string? fileName)
     {
         string baseName = string.IsNullOrWhiteSpace(fileName) ? "attachment" : Path.GetFileName(fileName.Trim());
         HashSet<char> invalidChars = [.. Path.GetInvalidFileNameChars()];
@@ -192,6 +234,19 @@ public sealed class SessionAttachmentService
         int maxStem = Math.Max(1, MaxSafeFileNameLength - extension.Length);
         return cleaned[..maxStem] + extension;
     }
+
+    static ResiliencePipeline BuildFileReadRetryPipeline() =>
+        new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
+            {
+                MaxRetryAttempts = ReadRetryCount,
+                Delay = TimeSpan.FromMilliseconds(ReadRetryDelayMs),
+                BackoffType = DelayBackoffType.Exponential,
+                UseJitter = true,
+                ShouldHandle = static args => ValueTask.FromResult(
+                    args.Outcome.Exception is IOException and not FileNotFoundException and not DirectoryNotFoundException)
+            })
+            .Build();
 
     sealed record EphemeralAttachmentEntry(string SessionId, byte[] Bytes);
 }

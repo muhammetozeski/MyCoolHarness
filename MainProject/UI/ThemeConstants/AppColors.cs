@@ -1,19 +1,19 @@
-using MyCoolHarness.MainProject.Constants.ThemeConstants;
-
 namespace MyCoolHarness.MainProject.Constants.ThemeConstants
 {
     /// <summary>
-    /// Project-wide color accessor. Every property delegates to <see cref="ThemeManager.Current"/> so
-    /// swapping the active <see cref="AppTheme"/> reskins every consumer on the next render.
+    /// Project-wide color accessor backed by <see cref="ThemeManager.Current"/> so theme swaps update every consumer on re-render.
     /// </summary>
     public static class AppColors
     {
         /// <summary>Default interactive control background surface color.</summary>
         public static Color Control => ThemeManager.Current.Control ?? SurfaceNormal;
+
         /// <summary>Interactive control hover background surface color.</summary>
         public static Color ControlHover => ThemeManager.Current.ControlHover ?? SurfaceStrong;
+
         /// <summary>Interactive control border stroke color.</summary>
         public static Color ControlBorder => ThemeManager.Current.ControlBorder ?? GlassBorderDefault;
+
         /// <inheritdoc cref="AppTheme.Primary"/>
         public static Color Primary => ThemeManager.Current.Primary;
 
@@ -59,6 +59,12 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
         /// <inheritdoc cref="AppTheme.SurfaceStrong"/>
         public static Color SurfaceStrong => ThemeManager.Current.SurfaceStrong;
 
+        /// <summary>Elevated opaque surface for floating panes and nested modal cards.</summary>
+        public static Color SurfaceElevated => ThemeManager.Current.SurfaceElevated ?? SurfaceStrong;
+
+        /// <summary>Opaque background for code blocks, terminal logs, and diff canvases.</summary>
+        public static Color SurfaceCode => ThemeManager.Current.SurfaceCode ?? BackgroundDeep;
+
         /// <inheritdoc cref="AppTheme.SurfaceTintPrimary"/>
         public static Color SurfaceTintPrimary => ThemeManager.Current.SurfaceTintPrimary;
 
@@ -67,7 +73,6 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
 
         /// <inheritdoc cref="AppTheme.SurfaceDarken"/>
         public static Color SurfaceDarken => ThemeManager.Current.SurfaceDarken;
-
 
         /// <inheritdoc cref="AppTheme.TooltipBackground"/>
         public static Color TooltipBackground => ThemeManager.Current.TooltipBackground;
@@ -159,16 +164,23 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
         /// <inheritdoc cref="AppTheme.Warning"/>
         public static Color Warning => ThemeManager.Current.Warning;
 
+        /// <summary>Background fill for added lines in unified diff viewers.</summary>
+        public static Color DiffAddedBackground => ThemeManager.Current.DiffAddedBackground ?? SurfaceTintPrimary;
 
+        /// <summary>Foreground text color for added lines in unified diff viewers.</summary>
+        public static Color DiffAddedText => ThemeManager.Current.DiffAddedText ?? Success;
 
+        /// <summary>Background fill for removed lines in unified diff viewers.</summary>
+        public static Color DiffRemovedBackground => ThemeManager.Current.DiffRemovedBackground ?? SurfaceStrong;
 
+        /// <summary>Foreground text color for removed lines in unified diff viewers.</summary>
+        public static Color DiffRemovedText => ThemeManager.Current.DiffRemovedText ?? Error;
 
+        /// <summary>Background fill for hunk header lines in unified diff viewers.</summary>
+        public static Color DiffHunkBackground => ThemeManager.Current.DiffHunkBackground ?? SurfaceTintAccent;
 
-
-
-
-
-
+        /// <summary>Foreground text color for hunk header lines in unified diff viewers.</summary>
+        public static Color DiffHunkText => ThemeManager.Current.DiffHunkText ?? TextLink;
 
         /// <inheritdoc cref="AppTheme.SurfaceGradients"/>
         public static (Color Start, Color End)[] SurfaceGradients => ThemeManager.Current.SurfaceGradients;

@@ -99,6 +99,7 @@ static class RoslynCodeAuditor
             RoslynMemberRules.CheckRedundantPrivate(file, violations);
             RoslynMemberRules.CheckConstAtTop(file, violations);
             RoslynMemberRules.CheckRedundantIsLogEnabledIf(file, violations);
+            RoslynMemberRules.CheckNoNullForgiving(file, violations);
         }
 
         if (!isExemptEngineFile && !isCoreElementFile)

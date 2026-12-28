@@ -1,0 +1,233 @@
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceSubtle = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string surfaceNormal = AppColors.SurfaceNormal.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceCode = AppColors.SurfaceCode.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string primaryLight = AppColors.PrimaryLight.ToRgbaHex(true);
+    string textOnAccent = AppColors.TextOnAccent.ToRgbaHex(true);
+    string errorDark = AppColors.ErrorDark.ToRgbaHex(true);
+    string textOnDanger = AppColors.TextOnDanger.ToRgbaHex(true);
+    string success = AppColors.Success.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
+    string error = AppColors.Error.ToRgbaHex(true);
+}
+
+<style>
+    .hm-shell {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px12)px;
+        height: 100%;
+        min-height: 0;
+        color: @textPrimary;
+        font-family: @AppMeasures.Font.SystemStack;
+    }
+
+    .hm-tabbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding: @(AppMeasures.Space.Px4)px;
+        background: @surfaceSubtle;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        flex-shrink: 0;
+    }
+
+    .hm-tab-btn {
+        background: @surfaceSubtle;
+        color: @textSecondary;
+        border: @(AppMeasures.Border.Thin)px solid transparent;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px12)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        cursor: pointer;
+    }
+
+    .hm-tab-btn:hover {
+        background: @surfaceStrong;
+        color: @textPrimary;
+    }
+
+    .hm-tab-btn.is-active {
+        background: @primary;
+        color: @textOnAccent;
+        border-color: @primaryLight;
+    }
+
+    .hm-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px12)px;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: @(AppMeasures.Space.Px4)px;
+    }
+
+    .hm-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .hm-row-between {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .hm-grow {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .hm-field {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+        min-width: 0;
+    }
+
+    .hm-field .core-input-group,
+    .hm-field .core-input-standalone,
+    .hm-field .core-select {
+        width: 100%;
+    }
+
+    .hm-label {
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textSecondary;
+    }
+
+    .hm-section-title {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+        margin: 0;
+    }
+
+    .hm-muted {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+        line-height: @AppMeasures.LineHeight.Snug;
+    }
+
+    .hm-mono {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textSecondary;
+        word-break: break-all;
+    }
+
+    .hm-pre {
+        margin: 0;
+        padding: @(AppMeasures.Space.Px12)px;
+        background: @surfaceCode;
+        color: @textPrimary;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        line-height: @AppMeasures.LineHeight.Normal;
+        white-space: pre-wrap;
+        word-break: break-word;
+        overflow-y: auto;
+    }
+
+    .hm-banner {
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px12)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        background: @surfaceStrong;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        color: @textPrimary;
+    }
+
+    .hm-banner.is-success {
+        border-color: @success;
+        color: @success;
+    }
+
+    .hm-banner.is-warning {
+        border-color: @warning;
+        color: @warning;
+    }
+
+    .hm-banner.is-error {
+        border-color: @error;
+        color: @error;
+    }
+
+    .hm-empty {
+        padding: @(AppMeasures.Space.Px20)px;
+        text-align: center;
+        color: @textMuted;
+        font-size: @(AppMeasures.Font.Normal)px;
+        background: @surfaceNormal;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+    }
+
+    .hm-compact-btn {
+        background: @surfaceStrong;
+        color: @textPrimary;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px10)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        cursor: pointer;
+    }
+
+    .hm-compact-btn.is-primary {
+        background: @primary;
+        color: @textOnAccent;
+        border-color: @primaryLight;
+    }
+
+    .hm-compact-btn.is-danger {
+        background: @errorDark;
+        color: @textOnDanger;
+        border-color: @errorDark;
+    }
+
+    .hm-compact-btn:disabled {
+        background: @surfaceSubtle;
+        color: @textMuted;
+        cursor: not-allowed;
+    }
+
+    .hm-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding-top: @(AppMeasures.Space.Px8)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        flex-shrink: 0;
+    }
+
+    .hm-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(@(AppMeasures.Size.Px220)px, 1fr));
+        gap: @(AppMeasures.Space.Px12)px;
+    }
+
+    .hm-grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(@(AppMeasures.Size.Px140)px, 1fr));
+        gap: @(AppMeasures.Space.Px10)px;
+    }
+</style>

@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MyCoolHarness.MainProject.DataModels;
 using MyCoolHarness.MainProject.Services.Transcript;
+using Polly.Timeout;
 
 namespace MyCoolHarness.MainProject.Services.Providers;
 
@@ -17,12 +19,13 @@ public sealed class LlamaCppProvider : ILlmProvider
     const bool IsLogEnabled = true;
     const string ProviderIdentifier = "LlamaCpp";
     const string ProviderDisplayName = "Local GGUF (llama.cpp Vulkan)";
+    const int StreamStartRetryCount = 2;
 
     /// <summary>Shared singleton instance.</summary>
     public static readonly LlamaCppProvider Shared = new();
 
     static readonly HttpClient SharedHttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
-    readonly ConcurrentDictionary<string, CancellationTokenSource> _activeTurnTokens = new(StringComparer.Ordinal);
+    readonly ConcurrentDictionary<string, ActiveTurnHandle> _activeTurnTokens = new(StringComparer.Ordinal);
     int _activeRequestCount;
 
     /// <inheritdoc />
@@ -34,13 +37,13 @@ public sealed class LlamaCppProvider : ILlmProvider
     /// <inheritdoc />
     public string DisplayName => ProviderDisplayName;
 
-    /// <summary>Compiles an OpenAI-compatible <c>/v1/chat/completions</c> JSON body with KV slot pinning (<c>id_slot: 0</c>, <c>cache_prompt: true</c>) and strict vision checks.</summary>
+    /// <summary>Compiles an OpenAI-compatible <c>/v1/chat/completions</c> JSON body with KV slot pinning (<c>id_slot: 0</c>, <c>cache_prompt: true</c>) and vision checks.</summary>
     /// <param name="request">Turn request inputs.</param>
     /// <param name="serverSupportsVision">Whether the active local server loaded a vision projector (<c>modalities.vision</c> / <c>mmproj</c>).</param>
     /// <param name="attachmentReader">Optional delegate supplying Base64 bytes and MIME type; defaults to <see cref="SessionAttachmentService.Shared"/>.</param>
     /// <param name="errorCode">Structured error code returned when compilation fails.</param>
     /// <param name="errorMessage">Diagnostic message describing why compilation failed.</param>
-    /// <returns>Compiled request JSON object, or null when vision is unsupported or an attachment cannot be read.</returns>
+    /// <returns>Compiled request JSON object, or null when inputs are invalid, vision is unsupported, or an attachment cannot be read.</returns>
     public static JsonObject? BuildChatCompletionPayload(
         ProviderTurnRequest request,
         bool serverSupportsVision,
@@ -49,27 +52,35 @@ public sealed class LlamaCppProvider : ILlmProvider
         out string errorMessage)
     {
         ArgumentNullException.ThrowIfNull(request);
-        Func<AttachmentItem, (bool Ok, string Base64, string MimeType)> readAttachment = attachmentReader ?? ReadAttachmentFromService;
         errorCode = ProviderErrorCode.None;
         errorMessage = string.Empty;
+        if (request.Session is null)
+        {
+            errorCode = ProviderErrorCode.ProtocolError;
+            errorMessage = "Turn request session is null.";
+            return null;
+        }
 
+        string? modelName = string.IsNullOrWhiteSpace(request.ActiveModelId) ? null : Path.GetFileNameWithoutExtension(request.ActiveModelId);
+        if (string.IsNullOrWhiteSpace(modelName))
+        {
+            errorCode = ProviderErrorCode.ProtocolError;
+            errorMessage = "Local GGUF model ID is missing or invalid.";
+            return null;
+        }
+
+        Func<AttachmentItem, (bool Ok, string Base64, string MimeType)> readAttachment = attachmentReader ?? ReadAttachmentFromService;
         JsonArray messages = [];
         if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
-        {
             messages.Add(new JsonObject { ["role"] = "system", ["content"] = request.SystemPrompt.Trim() });
-        }
 
-        foreach (ChatMessage message in request.Session.Messages)
-        {
+        foreach (ChatMessage message in request.Session.Messages ?? [])
             if (!TryAppendMessage(messages, message, serverSupportsVision, readAttachment, out errorCode, out errorMessage))
-            {
                 return null;
-            }
-        }
 
         JsonObject payload = new()
         {
-            ["model"] = Path.GetFileNameWithoutExtension(request.ActiveModelId),
+            ["model"] = modelName,
             ["messages"] = messages,
             ["stream"] = true,
             ["stream_options"] = new JsonObject { ["include_usage"] = true },
@@ -77,22 +88,10 @@ public sealed class LlamaCppProvider : ILlmProvider
             ["cache_prompt"] = true,
             ["temperature"] = request.Temperature
         };
-
-        if (request.MaxOutputTokens > 0)
-        {
-            payload["max_tokens"] = request.MaxOutputTokens;
-        }
-
-        if (request.Tools.Count > 0)
-        {
-            payload["tools"] = BuildOpenAiTools(request.Tools);
-        }
-
-        if (request.ThinkingLevel != ThinkingLevel.Off)
-        {
-            payload["reasoning_effort"] = request.ThinkingLevel.ToString().ToLowerInvariant();
-        }
-
+        if (request.MaxOutputTokens > 0) payload["max_tokens"] = request.MaxOutputTokens;
+        IReadOnlyList<ToolDefinition> tools = request.Tools ?? [];
+        if (tools.Count > 0) payload["tools"] = BuildOpenAiTools(tools);
+        if (request.ThinkingLevel != ThinkingLevel.Off) payload["reasoning_effort"] = request.ThinkingLevel.ToString().ToLowerInvariant();
         return payload;
     }
 
@@ -100,36 +99,22 @@ public sealed class LlamaCppProvider : ILlmProvider
     public async Task<ProviderConnectionStatus> GetStatusAsync(CancellationToken ct = default)
     {
         bool isBusy = Volatile.Read(ref _activeRequestCount) > 0;
-        bool healthy = await LlamaServerProcessManager.Shared.CheckHealthAsync(ct).ConfigureAwait(false);
-        if (healthy)
+        if (await LlamaServerProcessManager.Shared.CheckHealthAsync(ct).WaitAsync(ct).ConfigureAwait(false))
         {
             LlamaServerCapabilities? caps = LlamaServerProcessManager.Shared.CurrentCapabilities;
             string visionLabel = caps?.SupportsVision == true ? "vision enabled" : "text-only";
-            return new ProviderConnectionStatus(
-                Kind,
-                IsAvailable: true,
-                IsBusy: isBusy,
-                IsAuthenticated: true,
-                Summary: "llama-server ready",
-                Detail: $"{LlamaServerProcessManager.GetBaseUrl()} ({visionLabel})");
+            return new ProviderConnectionStatus(Kind, true, isBusy, true, "llama-server ready", $"{LlamaServerProcessManager.GetBaseUrl()} ({visionLabel})");
         }
 
         IReadOnlyList<ModelDescriptor> models = LlamaServerProcessManager.ScanLocalGgufModels();
-        bool hasExecutable = !string.IsNullOrWhiteSpace(Settings.LlamaServerExecutablePath.Value) || LlamaServerProcessManager.TryDetectExecutableInPath() is not null;
-        string detail = !hasExecutable
-            ? "Configure llama-server.exe path in Settings."
-            : models.Count == 0
-                ? "Configure a GGUF models folder or file in Settings."
-                : $"Server stopped; {models.Count} local GGUF model(s) ready to launch.";
+        bool hasExecutable = LlamaServerProcessManager.ResolveExecutablePath() is not null;
+        string detail = !hasExecutable ? "Configure a valid llama-server.exe path in Settings."
+            : models.Count == 0 ? "Configure a GGUF models folder or file in Settings."
+            : $"Server stopped; {models.Count} local GGUF model(s) ready to launch.";
 
-        return new ProviderConnectionStatus(
-            Kind,
-            IsAvailable: hasExecutable && models.Count > 0,
-            IsBusy: isBusy,
-            IsAuthenticated: true,
-            Summary: hasExecutable && models.Count > 0 ? "llama-server idle (auto-starts)" : "llama-server unavailable",
-            Detail: detail,
-            ErrorCode: hasExecutable && models.Count > 0 ? ProviderErrorCode.None : ProviderErrorCode.ServerNotRunning);
+        return new ProviderConnectionStatus(Kind, hasExecutable && models.Count > 0, isBusy, true,
+            hasExecutable && models.Count > 0 ? "llama-server idle (auto-starts)" : "llama-server unavailable", detail,
+            hasExecutable && models.Count > 0 ? ProviderErrorCode.None : ProviderErrorCode.ServerNotRunning);
     }
 
     /// <inheritdoc />
@@ -146,27 +131,35 @@ public sealed class LlamaCppProvider : ILlmProvider
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _activeTurnTokens[request.Session.Id] = linkedCts;
-        Interlocked.Increment(ref _activeRequestCount);
+        if (request.Session is null || string.IsNullOrWhiteSpace(request.Session.Id))
+        {
+            yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Local llama.cpp turn session ID is missing.");
+            yield break;
+        }
 
+        if (string.IsNullOrWhiteSpace(request.ActiveModelId))
+        {
+            yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Local GGUF model ID is missing.");
+            yield break;
+        }
+
+        using ActiveTurnHandle turnHandle = new(CancellationTokenSource.CreateLinkedTokenSource(ct));
+        _activeTurnTokens[request.Session.Id] = turnHandle;
+        Interlocked.Increment(ref _activeRequestCount);
         HttpResponseMessage? response = null;
         try
         {
             (bool ready, LlamaServerCapabilities? caps, string? startError) = await LlamaServerProcessManager.Shared
-                .EnsureServerRunningAsync(request.ActiveModelId, linkedCts.Token)
+                .EnsureServerRunningAsync(request.ActiveModelId, turnHandle.Token)
+                .WaitAsync(turnHandle.Token)
                 .ConfigureAwait(false);
             if (!ready)
             {
-                yield return new ProviderStreamEvent(
-                    ProviderStreamEventKind.Error,
-                    ErrorCode: ProviderErrorCode.ServerNotRunning,
-                    ErrorMessage: startError ?? "llama-server could not be started.");
+                yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ServerNotRunning, ErrorMessage: startError ?? "llama-server could not be started.");
                 yield break;
             }
 
-            bool supportsVision = caps?.SupportsVision == true;
-            JsonObject? payload = BuildChatCompletionPayload(request, supportsVision, null, out ProviderErrorCode compileError, out string compileMessage);
+            JsonObject? payload = BuildChatCompletionPayload(request, caps?.SupportsVision == true, null, out ProviderErrorCode compileError, out string compileMessage);
             if (payload is null)
             {
                 yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: compileError, ErrorMessage: compileMessage);
@@ -178,25 +171,15 @@ public sealed class LlamaCppProvider : ILlmProvider
             ProviderStreamEvent? startupError = null;
             try
             {
-                using HttpRequestMessage req = new(HttpMethod.Post, url);
-                req.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
-                response = await SharedHttpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linkedCts.Token).WaitAsync(linkedCts.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    string errorBody = await response.Content.ReadAsStringAsync(linkedCts.Token).WaitAsync(linkedCts.Token).ConfigureAwait(false);
-                    startupError = new ProviderStreamEvent(
-                        ProviderStreamEventKind.Error,
-                        ErrorCode: ProviderErrorCode.ProtocolError,
-                        ErrorMessage: $"llama-server HTTP {(int)response.StatusCode}: {errorBody}");
-                }
+                response = await SendCompletionRequestAsync(url, bodyJson, turnHandle.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+            catch (OperationCanceledException) when (turnHandle.Token.IsCancellationRequested)
             {
                 startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.Canceled, ErrorMessage: "Local generation canceled.");
             }
             catch (Exception ex)
             {
-                startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.NetworkError, ErrorMessage: ex.Message);
+                startupError = new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ClassifyException(ex), ErrorMessage: ex.Message);
             }
 
             if (startupError is not null || response is null)
@@ -205,15 +188,13 @@ public sealed class LlamaCppProvider : ILlmProvider
                 yield break;
             }
 
-            await foreach (ProviderStreamEvent ev in ReadSseEventsAsync(response, linkedCts.Token).ConfigureAwait(false))
-            {
+            await foreach (ProviderStreamEvent ev in ReadSseEventsAsync(response, turnHandle.Token).ConfigureAwait(false))
                 yield return ev;
-            }
         }
         finally
         {
             response?.Dispose();
-            _activeTurnTokens.TryRemove(request.Session.Id, out _);
+            _activeTurnTokens.TryRemove(new KeyValuePair<string, ActiveTurnHandle>(request.Session.Id, turnHandle));
             Interlocked.Decrement(ref _activeRequestCount);
         }
     }
@@ -221,13 +202,31 @@ public sealed class LlamaCppProvider : ILlmProvider
     /// <inheritdoc />
     public Task CancelActiveTurnAsync(string sessionId, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(sessionId) && _activeTurnTokens.TryGetValue(sessionId, out CancellationTokenSource? cts))
-        {
-            cts.Cancel();
-        }
-
+        if (!string.IsNullOrWhiteSpace(sessionId) && _activeTurnTokens.TryGetValue(sessionId, out ActiveTurnHandle? handle))
+            handle.TryCancel();
         return Task.CompletedTask;
     }
+
+    static Task<HttpResponseMessage> SendCompletionRequestAsync(string url, string bodyJson, CancellationToken ct) =>
+        Resilience.ExecuteResilientlyAsync(
+            async attemptToken =>
+            {
+                using HttpRequestMessage req = new(HttpMethod.Post, url) { Content = new StringContent(bodyJson, Encoding.UTF8, "application/json") };
+                HttpResponseMessage response = await SharedHttpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, attemptToken).WaitAsync(attemptToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode) return response;
+
+                HttpStatusCode statusCode = response.StatusCode;
+                string errorBody = await response.Content.ReadAsStringAsync(attemptToken).WaitAsync(attemptToken).ConfigureAwait(false);
+                response.Dispose();
+                throw new HttpRequestException($"llama-server HTTP {(int)statusCode}: {errorBody}", null, statusCode);
+            },
+            shouldRetry: static ex => ex is HttpRequestException http &&
+                (http.StatusCode is null or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout),
+            cancellationToken: ct,
+            retryCount: StreamStartRetryCount,
+            attemptTimeout: TimeSpan.FromSeconds(45),
+            totalTimeout: TimeSpan.FromSeconds(150),
+            operationName: nameof(SendCompletionRequestAsync));
 
     static async IAsyncEnumerable<ProviderStreamEvent> ReadSseEventsAsync(
         HttpResponseMessage response,
@@ -237,37 +236,25 @@ public sealed class LlamaCppProvider : ILlmProvider
         using StreamReader reader = new(stream, Encoding.UTF8);
 
         Dictionary<int, ToolCallAccumulator> pendingCalls = [];
-        int inputTokens = 0;
-        int outputTokens = 0;
-        int cacheHitTokens = 0;
+        int inputTokens = 0, outputTokens = 0, cacheHitTokens = 0;
         bool hasUsage = false;
 
         while (await reader.ReadLineAsync(ct).AsTask().WaitAsync(ct).ConfigureAwait(false) is { } line)
         {
-            if (!line.StartsWith("data:", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             string data = line[5..].Trim();
-            if (data.Length == 0 || string.Equals(data, "[DONE]", StringComparison.Ordinal))
-            {
-                continue;
-            }
+            if (data.Length == 0 || string.Equals(data, "[DONE]", StringComparison.Ordinal)) continue;
 
             foreach (ProviderStreamEvent ev in ParseSseChunk(data, pendingCalls, ref inputTokens, ref outputTokens, ref cacheHitTokens, ref hasUsage))
             {
                 yield return ev;
+                if (ev.Kind == ProviderStreamEventKind.Error) yield break;
             }
         }
 
         foreach (ToolCallAccumulator acc in pendingCalls.OrderBy(static pair => pair.Key).Select(static pair => pair.Value))
         {
-            if (string.IsNullOrWhiteSpace(acc.Name))
-            {
-                continue;
-            }
-
+            if (string.IsNullOrWhiteSpace(acc.Name)) continue;
             yield return new ProviderStreamEvent(
                 ProviderStreamEventKind.ToolCallRequested,
                 ToolCall: new ToolCallRecord
@@ -280,10 +267,7 @@ public sealed class LlamaCppProvider : ILlmProvider
         }
 
         if (hasUsage)
-        {
             yield return new ProviderStreamEvent(ProviderStreamEventKind.Usage, InputTokens: inputTokens, OutputTokens: outputTokens, CacheHitTokens: cacheHitTokens);
-        }
-
         yield return new ProviderStreamEvent(ProviderStreamEventKind.Completed);
     }
 
@@ -297,13 +281,17 @@ public sealed class LlamaCppProvider : ILlmProvider
     {
         List<ProviderStreamEvent> events = [];
         JsonNode? root;
-        try
-        {
-            root = JsonNode.Parse(json);
-        }
+        try { root = JsonNode.Parse(json); }
         catch (JsonException ex)
         {
             Log($"[LlamaCpp] Skipped malformed SSE chunk: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            return events;
+        }
+
+        if (root?["error"] is { } errorNode)
+        {
+            string message = errorNode is JsonObject errObj ? TryReadString(errObj, "message") ?? errObj.ToJsonString() : TryReadString(errorNode) ?? errorNode.ToJsonString();
+            events.Add(new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: message));
             return events;
         }
 
@@ -321,39 +309,28 @@ public sealed class LlamaCppProvider : ILlmProvider
         }
 
         if (root?["choices"] is not JsonArray choices || choices.Count == 0 || choices[0]?["delta"] is not JsonObject delta)
-        {
             return events;
-        }
 
-        if (delta["reasoning_content"]?.GetValue<string>() is { Length: > 0 } reasoning)
-        {
+        if (TryReadString(delta, "reasoning_content") is { Length: > 0 } reasoning)
             events.Add(new ProviderStreamEvent(ProviderStreamEventKind.ThinkingDelta, Text: reasoning));
-        }
-
-        if (delta["content"]?.GetValue<string>() is { Length: > 0 } text)
-        {
+        if (TryReadString(delta, "content") is { Length: > 0 } text)
             events.Add(new ProviderStreamEvent(ProviderStreamEventKind.ContentDelta, Text: text));
-        }
 
         if (delta["tool_calls"] is JsonArray toolCalls)
         {
             foreach (JsonNode? callNode in toolCalls)
             {
-                if (callNode is not JsonObject callObj)
-                {
-                    continue;
-                }
-
+                if (callNode is not JsonObject callObj) continue;
                 int index = ReadInt(callObj, "index", 0);
                 if (!pendingCalls.TryGetValue(index, out ToolCallAccumulator? acc))
-                {
-                    acc = new ToolCallAccumulator();
-                    pendingCalls[index] = acc;
-                }
+                    pendingCalls[index] = acc = new ToolCallAccumulator();
 
-                if (callObj["id"]?.GetValue<string>() is { Length: > 0 } id) acc.CallId = id;
-                if (callObj["function"]?["name"]?.GetValue<string>() is { Length: > 0 } name) acc.Name = name;
-                if (callObj["function"]?["arguments"]?.GetValue<string>() is { Length: > 0 } argsPart) acc.Arguments.Append(argsPart);
+                if (TryReadString(callObj, "id") is { Length: > 0 } id) acc.CallId = id;
+                if (callObj["function"] is JsonObject fnObj)
+                {
+                    if (TryReadString(fnObj, "name") is { Length: > 0 } name) acc.Name = name;
+                    if (TryReadString(fnObj, "arguments") is { Length: > 0 } argsPart) acc.Arguments.Append(argsPart);
+                }
             }
         }
 
@@ -370,52 +347,52 @@ public sealed class LlamaCppProvider : ILlmProvider
     {
         errorCode = ProviderErrorCode.None;
         errorMessage = string.Empty;
+        string content = message.Content ?? string.Empty;
+        IReadOnlyList<AttachmentItem> attachments = message.Attachments ?? [];
+        IReadOnlyList<ToolCallRecord> toolCalls = message.ToolCalls ?? [];
 
         switch (message.Role)
         {
             case ChatRole.System:
-                messages.Add(new JsonObject { ["role"] = "system", ["content"] = message.Content });
+                messages.Add(new JsonObject { ["role"] = "system", ["content"] = content });
                 return true;
-
             case ChatRole.Assistant:
-                JsonObject assistant = new() { ["role"] = "assistant", ["content"] = message.Content };
-                if (message.ToolCalls.Count > 0)
+                JsonObject assistant = new() { ["role"] = "assistant", ["content"] = content };
+                if (toolCalls.Count > 0)
                 {
-                    JsonArray toolCalls = [];
-                    foreach (ToolCallRecord call in message.ToolCalls)
+                    JsonArray callsArray = [];
+                    foreach (ToolCallRecord call in toolCalls)
                     {
-                        toolCalls.Add(new JsonObject
+                        if (call is null) continue;
+                        callsArray.Add(new JsonObject
                         {
-                            ["id"] = call.CallId,
+                            ["id"] = call.CallId ?? string.Empty,
                             ["type"] = "function",
-                            ["function"] = new JsonObject { ["name"] = call.ToolName, ["arguments"] = call.ArgumentsJson }
+                            ["function"] = new JsonObject { ["name"] = call.ToolName ?? string.Empty, ["arguments"] = call.ArgumentsJson ?? "{}" }
                         });
                     }
 
-                    assistant["tool_calls"] = toolCalls;
+                    assistant["tool_calls"] = callsArray;
                 }
 
                 messages.Add(assistant);
                 return true;
-
             case ChatRole.Tool:
                 messages.Add(new JsonObject
                 {
                     ["role"] = "tool",
-                    ["tool_call_id"] = message.ToolCalls.FirstOrDefault()?.CallId ?? "call_0",
-                    ["content"] = message.Content
+                    ["tool_call_id"] = toolCalls.FirstOrDefault(static c => c is not null)?.CallId ?? "call_0",
+                    ["content"] = content
                 });
-                return message.Attachments.Count == 0 || TryAppendMultimodalUserMessage(messages, "Attached tool image:", message.Attachments, serverSupportsVision, readAttachment, out errorCode, out errorMessage);
-
+                return attachments.Count == 0 || TryAppendMultimodalUserMessage(messages, "Attached tool image:", attachments, serverSupportsVision, readAttachment, out errorCode, out errorMessage);
             case ChatRole.User:
-                if (message.Attachments.Count == 0)
+                if (attachments.Count == 0)
                 {
-                    messages.Add(new JsonObject { ["role"] = "user", ["content"] = message.Content });
+                    messages.Add(new JsonObject { ["role"] = "user", ["content"] = content });
                     return true;
                 }
 
-                return TryAppendMultimodalUserMessage(messages, message.Content, message.Attachments, serverSupportsVision, readAttachment, out errorCode, out errorMessage);
-
+                return TryAppendMultimodalUserMessage(messages, content, attachments, serverSupportsVision, readAttachment, out errorCode, out errorMessage);
             default:
                 return true;
         }
@@ -432,9 +409,7 @@ public sealed class LlamaCppProvider : ILlmProvider
     {
         errorCode = ProviderErrorCode.None;
         errorMessage = string.Empty;
-
-        bool hasVisualImages = attachments.Any(static item => item.IsVisualImage);
-        if (hasVisualImages && !serverSupportsVision)
+        if (attachments.Any(static item => item is not null && item.IsVisualImage) && !serverSupportsVision)
         {
             errorCode = ProviderErrorCode.VisionNotSupported;
             errorMessage = "Active local GGUF model has no vision/mmproj support for image attachments. Configure an mmproj file or select a vision-capable model.";
@@ -442,13 +417,10 @@ public sealed class LlamaCppProvider : ILlmProvider
         }
 
         JsonArray contentArray = [];
-        if (!string.IsNullOrEmpty(text))
-        {
-            contentArray.Add(new JsonObject { ["type"] = "text", ["text"] = text });
-        }
-
+        if (!string.IsNullOrEmpty(text)) contentArray.Add(new JsonObject { ["type"] = "text", ["text"] = text });
         foreach (AttachmentItem item in attachments)
         {
+            if (item is null) continue;
             if (!item.IsVisualImage)
             {
                 contentArray.Add(new JsonObject { ["type"] = "text", ["text"] = $"[Attached file: {item.FileName} ({item.MimeType})]" });
@@ -464,11 +436,7 @@ public sealed class LlamaCppProvider : ILlmProvider
             }
 
             string resolvedMime = string.IsNullOrWhiteSpace(mimeType) ? item.MimeType : mimeType;
-            contentArray.Add(new JsonObject
-            {
-                ["type"] = "image_url",
-                ["image_url"] = new JsonObject { ["url"] = $"data:{resolvedMime};base64,{base64}" }
-            });
+            contentArray.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{resolvedMime};base64,{base64}" } });
         }
 
         messages.Add(new JsonObject { ["role"] = "user", ["content"] = contentArray });
@@ -480,20 +448,15 @@ public sealed class LlamaCppProvider : ILlmProvider
         JsonArray result = [];
         foreach (ToolDefinition tool in tools)
         {
+            if (tool is null) continue;
             JsonObject properties = [];
             JsonArray required = [];
-            foreach (ToolParameterSchema param in tool.Parameters)
+            foreach (ToolParameterSchema param in tool.Parameters ?? [])
             {
-                JsonObject prop = new()
-                {
-                    ["type"] = GeminiPayloadCompiler.NormalizeSchemaType(param.JsonType),
-                    ["description"] = param.Description
-                };
+                if (param is null || string.IsNullOrWhiteSpace(param.Name)) continue;
+                JsonObject prop = new() { ["type"] = GeminiPayloadCompiler.NormalizeSchemaType(param.JsonType), ["description"] = param.Description ?? string.Empty };
                 if (string.Equals(param.JsonType, "array", StringComparison.OrdinalIgnoreCase))
-                {
                     prop["items"] = new JsonObject { ["type"] = GeminiPayloadCompiler.NormalizeSchemaType(param.ArrayItemType ?? "string") };
-                }
-
                 if (param.EnumValues is { Count: > 0 })
                 {
                     JsonArray values = [];
@@ -507,29 +470,48 @@ public sealed class LlamaCppProvider : ILlmProvider
 
             JsonObject schema = new() { ["type"] = "object", ["properties"] = properties };
             if (required.Count > 0) schema["required"] = required;
-
             result.Add(new JsonObject
             {
                 ["type"] = "function",
-                ["function"] = new JsonObject
-                {
-                    ["name"] = tool.Name,
-                    ["description"] = tool.Description,
-                    ["parameters"] = schema
-                }
+                ["function"] = new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description ?? string.Empty, ["parameters"] = schema }
             });
         }
 
         return result;
     }
 
+    static ProviderErrorCode ClassifyException(Exception ex) => ex switch
+    {
+        OperationCanceledException => ProviderErrorCode.Canceled,
+        TimeoutRejectedException or TimeoutException => ProviderErrorCode.Timeout,
+        HttpRequestException http when http.StatusCode is not null and not HttpStatusCode.ServiceUnavailable and not HttpStatusCode.BadGateway and not HttpStatusCode.GatewayTimeout => ProviderErrorCode.ProtocolError,
+        _ => ProviderErrorCode.NetworkError
+    };
+
     static (bool Ok, string Base64, string MimeType) ReadAttachmentFromService(AttachmentItem item) =>
         SessionAttachmentService.Shared.TryReadBase64Payload(item, out string base64, out string mimeType)
-            ? (true, base64, mimeType)
-            : (false, string.Empty, string.Empty);
+            ? (true, base64, mimeType) : (false, string.Empty, string.Empty);
 
     static int ReadInt(JsonObject node, string propertyName, int fallback) =>
         node[propertyName] is JsonValue value && value.TryGetValue(out int parsed) ? parsed : fallback;
+
+    static string? TryReadString(JsonObject node, string propertyName) => TryReadString(node[propertyName]);
+    static string? TryReadString(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? parsed) ? parsed : null;
+
+    sealed class ActiveTurnHandle(CancellationTokenSource cts) : IDisposable
+    {
+        readonly Lock _gate = new();
+        bool _disposed;
+
+        /// <summary>Gets the linked cancellation token for this turn.</summary>
+        public CancellationToken Token => cts.Token;
+
+        /// <summary>Signals cancellation when the handle has not yet been disposed.</summary>
+        public void TryCancel() { lock (_gate) { if (!_disposed) cts.Cancel(); } }
+
+        /// <summary>Marks the handle disposed and releases the underlying cancellation token source.</summary>
+        public void Dispose() { lock (_gate) { if (_disposed) return; _disposed = true; cts.Dispose(); } }
+    }
 
     sealed class ToolCallAccumulator
     {

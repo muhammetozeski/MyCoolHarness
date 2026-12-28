@@ -1,0 +1,217 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@inherits CoreElement
+@implements IDisposable
+
+<ChatStreamViewCss />
+
+<div class="chat-stream-shell">
+    @if (PendingApprovalCall is not null)
+    {
+        <div class="chat-approval-banner">
+            <div class="chat-approval-info">
+                <span class="chat-approval-dot"></span>
+                <span class="chat-approval-title">@Strings.ToolStatusPendingApproval:</span>
+                <span class="chat-approval-tool">@PendingApprovalCall.ToolName</span>
+            </div>
+            <div class="chat-approval-actions">
+                <PrimaryButton CustomClass="chat-banner-btn" OnClick="() => InvokeApprove(PendingApprovalCall)">
+                    @Strings.ToolApprove
+                </PrimaryButton>
+                <SecondaryButton CustomClass="chat-banner-btn" OnClick="() => InvokeApproveAlways(PendingApprovalCall)">
+                    @Strings.ToolApproveAlways
+                </SecondaryButton>
+                <DangerButton CustomClass="chat-banner-btn" OnClick="() => InvokeDeny(PendingApprovalCall)">
+                    @Strings.ToolDeny
+                </DangerButton>
+            </div>
+        </div>
+    }
+
+    <div class="chat-stream-scroll" @ref="NativeElement" @onscroll="HandleScrollAsync">
+        <div class="chat-stream-inner">
+            @if (Messages.Count == 0)
+            {
+                <div class="chat-empty-hint">@Strings.TranscriptEmptyHint</div>
+            }
+            else
+            {
+                HashSet<string> renderedToolCallIds = new(StringComparer.Ordinal);
+                foreach (ChatMessage message in Messages)
+                {
+                    if (message.Role == ChatRole.Tool &&
+                        message.ToolCalls.Count > 0 &&
+                        message.ToolCalls.All(tc => !string.IsNullOrEmpty(tc.CallId) && renderedToolCallIds.Contains(tc.CallId)))
+                    {
+                        if (message.Attachments.Count == 0)
+                        {
+                            continue;
+                        }
+                    }
+
+                    foreach (ToolCallRecord tc in message.ToolCalls)
+                    {
+                        if (!string.IsNullOrEmpty(tc.CallId))
+                        {
+                            renderedToolCallIds.Add(tc.CallId);
+                        }
+                    }
+
+                    <MessageCard @key="message.Id"
+                                 Message="message"
+                                 PendingApprovalCallId="@PendingApprovalCall?.CallId"
+                                 OnApproveTool="OnApproveTool"
+                                 OnApproveToolAlways="OnApproveToolAlways"
+                                 OnDenyTool="OnDenyTool" />
+                }
+            }
+        </div>
+    </div>
+
+    <div class="chat-stream-footer-overlays">
+        @if (IsAgentBusy)
+        {
+            <div class="chat-live-pill">
+                <CoreSpinner SizePx="@AppMeasures.Size.Px14" BorderWidthPx="@AppMeasures.Border.Medium" />
+                <span>@Strings.MessageStreaming</span>
+            </div>
+        }
+
+        @if (_showJumpToBottom)
+        {
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="chat-jump-btn"
+                        OnClick="JumpToBottomAsync">
+                ↓ @Strings.TranscriptScrollToBottom
+            </CoreButton>
+        }
+    </div>
+</div>
+
+@code {
+    const bool IsLogEnabled = true;
+
+    /// <summary>Gets or sets the active session transcript messages to display.</summary>
+    [Parameter] public IReadOnlyList<ChatMessage> Messages { get; set; } = [];
+
+    /// <summary>Gets or sets whether an agent generation or tool loop is currently running.</summary>
+    [Parameter] public bool IsAgentBusy { get; set; }
+
+    /// <summary>Gets or sets the tool call currently blocked awaiting user approval.</summary>
+    [Parameter] public ToolCallRecord? PendingApprovalCall { get; set; }
+
+    /// <summary>Raised when the user approves a pending tool call once.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApproveTool { get; set; }
+
+    /// <summary>Raised when the user approves a pending tool call and saves auto-allow.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApproveToolAlways { get; set; }
+
+    /// <summary>Raised when the user rejects a pending tool call.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnDenyTool { get; set; }
+
+    bool _subscribed;
+    bool _stickToBottom = true;
+    bool _showJumpToBottom;
+    int _lastMessageCount;
+    int _lastTailSignature;
+
+    protected override void OnInitialized()
+    {
+        if (_subscribed)
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.StateChanged += HandleExternalStateChanged;
+        LocManager.LanguageChanged += HandleExternalStateChanged;
+        _subscribed = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        int currentCount = Messages.Count;
+        int tailSignature = ComputeTailSignature();
+        bool hasNewContent = currentCount != _lastMessageCount || tailSignature != _lastTailSignature;
+
+        _lastMessageCount = currentCount;
+        _lastTailSignature = tailSignature;
+
+        if ((firstRender || hasNewContent) && _stickToBottom && currentCount > 0)
+        {
+            await ScrollBottomSafeAsync(smooth: !firstRender && !IsAgentBusy);
+        }
+    }
+
+    int ComputeTailSignature()
+    {
+        if (Messages.Count == 0)
+        {
+            return 0;
+        }
+
+        ChatMessage last = Messages[^1];
+        return HashCode.Combine(
+            last.Id,
+            last.Content.Length,
+            last.ThinkingContent.Length,
+            last.ToolCalls.Count,
+            last.IsStreaming,
+            last.ToolCalls.LastOrDefault()?.Status);
+    }
+
+    async Task HandleScrollAsync()
+    {
+        try
+        {
+            ScrollState state = await DomElement.GetScrollStateAsync();
+            _stickToBottom = state.IsNearBottom;
+            bool shouldShowJump = !state.IsNearBottom && Messages.Count > 0;
+            if (shouldShowJump != _showJumpToBottom)
+            {
+                _showJumpToBottom = shouldShowJump;
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore transient disconnect while tearing down the stream view.
+        }
+    }
+
+    async Task JumpToBottomAsync()
+    {
+        _stickToBottom = true;
+        _showJumpToBottom = false;
+        await ScrollBottomSafeAsync(smooth: true);
+    }
+
+    async Task ScrollBottomSafeAsync(bool smooth)
+    {
+        try
+        {
+            await DomElement.ScrollToBottomAsync(smooth);
+        }
+        catch (Exception ex)
+        {
+            Log($"ChatStreamView scroll failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+    }
+
+    Task InvokeApprove(ToolCallRecord call) => OnApproveTool.HasDelegate ? OnApproveTool.InvokeAsync(call) : Task.CompletedTask;
+
+    Task InvokeApproveAlways(ToolCallRecord call) => OnApproveToolAlways.HasDelegate ? OnApproveToolAlways.InvokeAsync(call) : Task.CompletedTask;
+
+    Task InvokeDeny(ToolCallRecord call) => OnDenyTool.HasDelegate ? OnDenyTool.InvokeAsync(call) : Task.CompletedTask;
+
+    void HandleExternalStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (!_subscribed)
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.StateChanged -= HandleExternalStateChanged;
+        LocManager.LanguageChanged -= HandleExternalStateChanged;
+        _subscribed = false;
+    }
+}

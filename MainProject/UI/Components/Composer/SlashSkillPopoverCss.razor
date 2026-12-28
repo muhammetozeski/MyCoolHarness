@@ -1,0 +1,123 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+
+@{
+    string bg = AppColors.SurfaceElevated.ToRgbaHex(true);
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string hover = AppColors.ControlHover.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string shadow = AppStyles.ShadowMedium;
+}
+
+<style>
+    .slash-popover {
+        position: absolute;
+        left: @(AppMeasures.Space.Px16)px;
+        right: @(AppMeasures.Space.Px16)px;
+        bottom: calc(@(AppMeasures.Percent.Full)% + @(AppMeasures.Space.Px6)px);
+        max-height: @(AppMeasures.Size.Px280)px;
+        display: flex;
+        flex-direction: column;
+        background: @bg;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        border-radius: @(AppMeasures.Radius.Medium)px;
+        box-shadow: @shadow;
+        overflow: hidden;
+        z-index: @AppMeasures.ZLayer.PagePopover;
+    }
+
+    .slash-popover-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px12)px;
+        background: @surfaceStrong;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @border;
+        flex-shrink: 0;
+    }
+
+    .slash-popover-title {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        color: @textSecondary;
+        text-transform: uppercase;
+        letter-spacing: @(AppMeasures.Tracking.Normal)px;
+    }
+
+    .slash-popover-count {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+    }
+
+    .slash-popover-empty {
+        padding: @(AppMeasures.Space.Px12)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+        text-align: center;
+    }
+
+    .slash-popover-list {
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        padding: @(AppMeasures.Space.Px4)px;
+        gap: @(AppMeasures.Space.Px2)px;
+    }
+
+    .slash-skill-item {
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px10)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        text-align: left;
+        justify-content: flex-start;
+        background: @bg;
+        border: @(AppMeasures.Border.Thin)px solid transparent;
+    }
+
+    .slash-skill-item:hover,
+    .slash-skill-item.is-selected {
+        background: @hover;
+        border-color: @primary;
+    }
+
+    .slash-skill-copy {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px2)px;
+        min-width: 0;
+        width: @(AppMeasures.Percent.Full)%;
+    }
+
+    .slash-skill-head {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        min-width: 0;
+    }
+
+    .slash-skill-name {
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Bold;
+        color: @textPrimary;
+        white-space: nowrap;
+    }
+
+    .slash-skill-display {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .slash-skill-desc {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textSecondary;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+</style>

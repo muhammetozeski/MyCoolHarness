@@ -282,7 +282,7 @@ public sealed class SessionCryptoService
                 {
                     string reencrypted = targetMode == SessionEncryptionMode.WindowsDpapi
                         ? AppConstants.SessionEncryptionPrefixDpapi + Convert.ToBase64String(ProtectDpapi(plainBytes))
-                        : EncryptAesGcm(plainBytes, targetPasswordBytes!);
+                        : EncryptAesGcm(plainBytes, targetPasswordBytes ?? throw new InvalidOperationException("Target password key is required for AES-GCM migration."));
                     WriteTextAtomic(filePath, reencrypted);
                 }
             }

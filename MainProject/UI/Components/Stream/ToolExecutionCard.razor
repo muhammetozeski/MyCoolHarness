@@ -1,0 +1,235 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Tools
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<ToolExecutionCardCss />
+
+<section class="tool-card @StatusCssClass">
+    <div class="tool-header">
+        <CoreButton Appearance="ControlAppearance.Bare"
+                    CustomClass="tool-toggle-btn"
+                    OnClick="ToggleDetails">
+            <div class="tool-header-left">
+                @if (ToolCall.Status == ToolExecutionStatus.Running)
+                {
+                    <CoreSpinner SizePx="@AppMeasures.Size.Px12" BorderWidthPx="@AppMeasures.Border.Medium" />
+                }
+                else
+                {
+                    <span class="tool-chevron">@(_expanded ? "▾" : "▸")</span>
+                }
+                <span class="tool-name">@ToolCall.ToolName</span>
+                <CoreChip Text="@StatusLabel"
+                          Background="@StatusBackground"
+                          TextColor="@StatusTextColor"
+                          PaddingX="@AppMeasures.Space.Px8"
+                          PaddingY="@AppMeasures.Space.Px2"
+                          FontSize="@AppMeasures.Font.XSmall" />
+                @if (ToolCall.ElapsedMs > 0)
+                {
+                    <span class="tool-duration">@string.Format(Strings.ToolDurationMs, ToolCall.ElapsedMs)</span>
+                }
+                @if (ToolCall.IsTruncated)
+                {
+                    <CoreChip Text="@Strings.ToolOutputTruncated"
+                              Background="@AppColors.SurfaceStrong"
+                              TextColor="@AppColors.TextWarning"
+                              PaddingX="@AppMeasures.Space.Px6"
+                              PaddingY="@AppMeasures.Space.Px2"
+                              FontSize="@AppMeasures.Font.XSmall" />
+                }
+            </div>
+        </CoreButton>
+
+        <div class="tool-header-right">
+            @if (CanRevertCheckpoint)
+            {
+                <SecondaryButton CustomClass="tool-action-btn"
+                                 Disabled="@_reverting"
+                                 OnClick="RevertCheckpointAsync">
+                    ↺ @Strings.ToolRevert
+                </SecondaryButton>
+            }
+            @if (!string.IsNullOrWhiteSpace(ToolCall.ResultSummary))
+            {
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="tool-action-btn"
+                            OnClick="CopyOutputAsync">
+                    @(_copied ? Strings.LabelCopied : Strings.ToolCopyOutput)
+                </CoreButton>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ToolCall.AffectedPath))
+    {
+        <div class="tool-path-row" title="@ToolCall.AffectedPath">@ToolCall.AffectedPath</div>
+    }
+
+    @if (ShowApprovalButtons)
+    {
+        <div class="tool-approval-bar">
+            <PrimaryButton CustomClass="tool-action-btn" OnClick="InvokeApprove">@Strings.ToolApprove</PrimaryButton>
+            <SecondaryButton CustomClass="tool-action-btn" OnClick="InvokeApproveAlways">@Strings.ToolApproveAlways</SecondaryButton>
+            <DangerButton CustomClass="tool-action-btn" OnClick="InvokeDeny">@Strings.ToolDeny</DangerButton>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_revertNotice))
+    {
+        <div class="tool-revert-notice">@_revertNotice</div>
+    }
+
+    @if (HasDiffContent)
+    {
+        <DiffViewer BeforeText="@ToolCall.DiffBefore"
+                    AfterText="@ToolCall.DiffAfter"
+                    FilePath="@ToolCall.AffectedPath" />
+    }
+
+    @if (_expanded)
+    {
+        <div class="tool-details">
+            @if (!string.IsNullOrWhiteSpace(ToolCall.ArgumentsJson))
+            {
+                <div class="tool-section">
+                    <span class="tool-section-label">@Strings.ToolArgumentsLabel</span>
+                    <pre class="tool-pre">@ToolCall.ArgumentsJson</pre>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(ToolCall.ResultSummary))
+            {
+                <div class="tool-section">
+                    <span class="tool-section-label">@Strings.ToolOutputLabel</span>
+                    <pre class="tool-pre">@ToolCall.ResultSummary</pre>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    const bool IsLogEnabled = true;
+
+    /// <summary>Gets or sets the tool call execution record to display.</summary>
+    [Parameter, EditorRequired] public ToolCallRecord ToolCall { get; set; } = default!;
+
+    /// <summary>Gets or sets whether this tool call is currently waiting for user approval.</summary>
+    [Parameter] public bool IsPendingApproval { get; set; }
+
+    /// <summary>Raised when the user approves this tool call once.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApprove { get; set; }
+
+    /// <summary>Raised when the user approves this tool call permanently.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnApproveAlways { get; set; }
+
+    /// <summary>Raised when the user denies this tool call.</summary>
+    [Parameter] public EventCallback<ToolCallRecord> OnDeny { get; set; }
+
+    bool _expanded;
+    bool _reverting;
+    bool _copied;
+    string? _revertNotice;
+
+    bool ShowApprovalButtons => IsPendingApproval || ToolCall.Status == ToolExecutionStatus.PendingApproval;
+
+    bool HasDiffContent => ToolCall.DiffBefore is not null || ToolCall.DiffAfter is not null;
+
+    bool CanRevertCheckpoint =>
+        !string.IsNullOrWhiteSpace(ToolCall.CheckpointId) &&
+        !ToolCall.IsReverted &&
+        ToolCall.Status == ToolExecutionStatus.Succeeded;
+
+    string StatusCssClass => ToolCall.Status switch
+    {
+        ToolExecutionStatus.PendingApproval => "is-pending",
+        ToolExecutionStatus.Running => "is-running",
+        ToolExecutionStatus.Succeeded => "is-succeeded",
+        ToolExecutionStatus.Failed => "is-failed",
+        ToolExecutionStatus.Reverted => "is-reverted",
+        _ => "is-muted"
+    };
+
+    string StatusLabel => ToolCall.Status switch
+    {
+        ToolExecutionStatus.PendingApproval => Strings.ToolStatusPendingApproval,
+        ToolExecutionStatus.Running => Strings.ToolStatusRunning,
+        ToolExecutionStatus.Succeeded => Strings.ToolStatusSucceeded,
+        ToolExecutionStatus.Failed => Strings.ToolStatusFailed,
+        ToolExecutionStatus.Denied => Strings.ToolStatusDenied,
+        ToolExecutionStatus.Canceled => Strings.ToolStatusCanceled,
+        ToolExecutionStatus.Reverted => Strings.ToolStatusReverted,
+        _ => ToolCall.Status.ToString()
+    };
+
+    Color StatusBackground => ToolCall.Status switch
+    {
+        ToolExecutionStatus.Succeeded => AppColors.SurfaceTintPrimary,
+        ToolExecutionStatus.PendingApproval => AppColors.SurfaceStrong,
+        ToolExecutionStatus.Failed => AppColors.SurfaceStrong,
+        ToolExecutionStatus.Reverted => AppColors.SurfaceTintAccent,
+        _ => AppColors.SurfaceStrong
+    };
+
+    Color StatusTextColor => ToolCall.Status switch
+    {
+        ToolExecutionStatus.Succeeded => AppColors.TextSuccess,
+        ToolExecutionStatus.Failed => AppColors.TextDanger,
+        ToolExecutionStatus.PendingApproval => AppColors.TextWarning,
+        ToolExecutionStatus.Reverted => AppColors.TextPrimary,
+        _ => AppColors.TextSecondary
+    };
+
+    void ToggleDetails() => _expanded = !_expanded;
+
+    Task InvokeApprove() => OnApprove.HasDelegate ? OnApprove.InvokeAsync(ToolCall) : Task.CompletedTask;
+
+    Task InvokeApproveAlways() => OnApproveAlways.HasDelegate ? OnApproveAlways.InvokeAsync(ToolCall) : Task.CompletedTask;
+
+    Task InvokeDeny() => OnDeny.HasDelegate ? OnDeny.InvokeAsync(ToolCall) : Task.CompletedTask;
+
+    async Task RevertCheckpointAsync()
+    {
+        if (string.IsNullOrWhiteSpace(ToolCall.CheckpointId) || _reverting)
+        {
+            return;
+        }
+
+        _reverting = true;
+        try
+        {
+            ToolExecutionResult result = await FileCheckpointService.Shared.RevertCheckpointAsync(ToolCall.CheckpointId);
+            if (result.Succeeded)
+            {
+                ToolCall.IsReverted = true;
+                ToolCall.Status = ToolExecutionStatus.Reverted;
+                _revertNotice = Strings.ToolRevertedNotice;
+                if (HarnessWorkspaceStore.Shared.ActiveSession is { } activeSession)
+                {
+                    TranscriptStore.Shared.SaveSession(activeSession);
+                }
+
+                HarnessWorkspaceStore.Shared.NotifyStateChanged();
+            }
+            else
+            {
+                _revertNotice = result.ErrorMessage ?? Strings.StatusFailed;
+                Log($"ToolExecutionCard revert failed: {_revertNotice}", LogLevel.Warning, isRun: IsLogEnabled);
+            }
+        }
+        finally
+        {
+            _reverting = false;
+        }
+    }
+
+    async Task CopyOutputAsync()
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(ToolCall.ResultSummary);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        _copied = false;
+    }
+}

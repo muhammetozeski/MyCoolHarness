@@ -1,0 +1,91 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Composer
+@inherits HarnessComponentBase
+
+<SlashSkillPopoverCss />
+
+@if (IsOpen)
+{
+    <section class="slash-popover" role="listbox" aria-label="@Strings.TabSkillCatalog">
+        <header class="slash-popover-header">
+            <span class="slash-popover-title">@Strings.TabSkillCatalog</span>
+            <span class="slash-popover-count">@string.Format(Strings.SkillsActiveCount, FilteredSkills.Count)</span>
+        </header>
+
+        @if (FilteredSkills.Count == 0)
+        {
+            <div class="slash-popover-empty">@Strings.SkillsEmpty</div>
+        }
+        else
+        {
+            <div class="slash-popover-list">
+                @for (int i = 0; i < FilteredSkills.Count; i++)
+                {
+                    SkillEntry skill = FilteredSkills[i];
+                    bool isSelected = i == ClampedSelectedIndex;
+                    <CoreButton Appearance="ControlAppearance.Bare"
+                                IsFullWidth="true"
+                                CustomClass="@($"slash-skill-item {(isSelected ? "is-selected" : "")}")"
+                                OnClick="() => SelectSkillAsync(skill)">
+                        <div class="slash-skill-copy">
+                            <div class="slash-skill-head">
+                                <span class="slash-skill-name">/@skill.Id</span>
+                                @if (!string.Equals(skill.Name, skill.Id, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <span class="slash-skill-display">@skill.Name</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(skill.Description))
+                            {
+                                <span class="slash-skill-desc">@skill.Description</span>
+                            }
+                        </div>
+                    </CoreButton>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>Gets or sets whether the slash skill popover is visible.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>Gets or sets the filter text typed after the leading slash.</summary>
+    [Parameter] public string Query { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the keyboard-highlighted row index.</summary>
+    [Parameter] public int SelectedIndex { get; set; }
+
+    /// <summary>Raised when the user picks a skill from the filtered list.</summary>
+    [Parameter] public EventCallback<SkillEntry> OnSelectSkill { get; set; }
+
+    /// <summary>Returns the currently filtered non-excluded skills matching <paramref name="query"/>.</summary>
+    /// <param name="query">Substring typed after <c>/</c>.</param>
+    /// <returns>Ordered matching active skills.</returns>
+    public static IReadOnlyList<SkillEntry> FilterActiveSkills(string? query)
+    {
+        IReadOnlyList<SkillEntry> active = HarnessWorkspaceStore.Shared.SkillsSnapshot.ActiveSkills;
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return active;
+        }
+
+        string needle = query.Trim();
+        return
+        [
+            .. active.Where(s =>
+                s.Id.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                s.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                s.Description.Contains(needle, StringComparison.OrdinalIgnoreCase))
+        ];
+    }
+
+    IReadOnlyList<SkillEntry> FilteredSkills => FilterActiveSkills(Query);
+
+    int ClampedSelectedIndex => FilteredSkills.Count == 0
+        ? 0
+        : Math.Clamp(SelectedIndex, 0, FilteredSkills.Count - 1);
+
+    Task SelectSkillAsync(SkillEntry skill) =>
+        OnSelectSkill.HasDelegate ? OnSelectSkill.InvokeAsync(skill) : Task.CompletedTask;
+}

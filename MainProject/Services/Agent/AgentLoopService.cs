@@ -9,14 +9,15 @@ namespace MyCoolHarness.MainProject.Services.Agent;
 
 /// <summary>
 /// Orchestrates end-to-end user turns: ephemeral log isolation, live system prompt compilation,
-/// automatic context compaction, provider streaming with full-snapshot reconciliation, tool approvals,
-/// multimodal tool outputs, and session persistence.
+/// automatic context compaction, provider streaming with snapshot reconciliation, tool approvals,
+/// multimodal tool outputs, single-turn locking, and session persistence.
 /// </summary>
 public sealed class AgentLoopService
 {
     const bool IsLogEnabled = true;
     const int MaxToolIterationsPerTurn = 24;
     const int MaxSessionTitleLength = 48;
+    const int ProviderCancelTimeoutSeconds = 5;
     const string DefaultSessionTitle = "New Session";
 
     /// <summary>Shared singleton instance.</summary>
@@ -52,7 +53,6 @@ public sealed class AgentLoopService
 
         if (outcome.Status == OperationStatus.Canceled)
         {
-            await CancelActiveTurnAsync(session.Id, CancellationToken.None).ConfigureAwait(false);
             HarnessWorkspaceStore.Shared.LastStatusBanner = "Turn canceled.";
         }
         else if (!outcome.Succeeded && outcome.Error is not null)
@@ -68,16 +68,13 @@ public sealed class AgentLoopService
     /// <returns>A task completing once local cancellation and provider abort signals have been issued.</returns>
     public async Task CancelActiveTurnAsync(string sessionId, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(sessionId))
-        {
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(sessionId)) return;
+        if (!_activeTurns.TryGetValue(sessionId, out ActiveTurnContext? active)) return;
 
-        if (_activeTurns.TryGetValue(sessionId, out ActiveTurnContext? active))
-        {
-            active.Cts.Cancel();
-            await active.Provider.CancelActiveTurnAsync(sessionId, ct).ConfigureAwait(false);
-        }
+        active.TryCancel();
+        using CancellationTokenSource cancelTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cancelTimeoutCts.CancelAfter(TimeSpan.FromSeconds(ProviderCancelTimeoutSeconds));
+        await active.Provider.CancelActiveTurnAsync(sessionId, cancelTimeoutCts.Token).WaitAsync(cancelTimeoutCts.Token).ConfigureAwait(false);
     }
 
     async Task ExecuteTurnLoopAsync(
@@ -88,11 +85,14 @@ public sealed class AgentLoopService
         CancellationToken ct)
     {
         ILlmProvider provider = ProviderRegistry.Shared.GetProvider(session.ProviderKind);
-        using CancellationTokenSource turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        ActiveTurnContext activeContext = new(provider, turnCts);
-        _activeTurns[session.Id] = activeContext;
-        HarnessWorkspaceStore.Shared.IsAgentBusy = true;
+        ActiveTurnContext activeContext = new(provider, CancellationTokenSource.CreateLinkedTokenSource(ct));
+        if (!_activeTurns.TryAdd(session.Id, activeContext))
+        {
+            activeContext.Dispose();
+            throw new InvalidOperationException($"A turn is already active for session '{session.Id}'.");
+        }
 
+        HarnessWorkspaceStore.Shared.IsAgentBusy = true;
         try
         {
             ChatMessage userMessage = new()
@@ -108,11 +108,14 @@ public sealed class AgentLoopService
             SaveAndNotify(session);
 
             IReadOnlyList<ToolDefinition> enabledTools = ToolRegistry.Shared.GetEnabledTools();
+            string activeModelId = ResolveActiveModelId(session);
+            ChatMessage? lastAssistantMessage = null;
+            bool reachedIterationLimit = false;
 
             for (int iteration = 0; iteration < MaxToolIterationsPerTurn; iteration++)
             {
-                turnCts.Token.ThrowIfCancellationRequested();
-                CompiledSystemPrompt compiledPrompt = CompileLiveSystemPrompt(session, promptText);
+                activeContext.Token.ThrowIfCancellationRequested();
+                CompiledSystemPrompt compiledPrompt = CompileLiveSystemPrompt(session, promptText, activeModelId);
                 ContextCompactor.CompactIfNeeded(
                     session,
                     compiledPrompt.FullText,
@@ -123,39 +126,72 @@ public sealed class AgentLoopService
                     session,
                     compiledPrompt.FullText,
                     enabledTools,
-                    string.IsNullOrWhiteSpace(session.ModelId) ? Settings.ActiveModelId.Value : session.ModelId,
+                    activeModelId,
                     session.ThinkingLevel,
                     Settings.Temperature.Value,
                     Settings.MaxOutputTokens.Value);
 
                 (ChatMessage assistantMessage, List<ToolCallRecord> requestedCalls, bool hasError) =
-                    await StreamSingleAssistantTurnAsync(session, provider, turnRequest, turnCts.Token).ConfigureAwait(false);
+                    await StreamSingleAssistantTurnAsync(session, provider, turnRequest, activeContext.Token).ConfigureAwait(false);
+                lastAssistantMessage = assistantMessage;
 
                 assistantMessage.IsStreaming = false;
                 SaveAndNotify(session);
 
-                if (hasError || requestedCalls.Count == 0)
-                {
-                    break;
-                }
+                if (hasError || requestedCalls.Count == 0) break;
 
-                await ExecuteRequestedToolsAsync(session, requestedCalls, approvalCallback, turnCts.Token).ConfigureAwait(false);
+                await ExecuteRequestedToolsAsync(session, requestedCalls, approvalCallback, activeContext.Token).ConfigureAwait(false);
                 SaveAndNotify(session);
+
+                if (iteration == MaxToolIterationsPerTurn - 1) reachedIterationLimit = true;
             }
+
+            if (reachedIterationLimit) RecordIterationLimitReached(session, lastAssistantMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            await TryCancelProviderAsync(provider, session.Id).ConfigureAwait(false);
+            throw;
         }
         finally
         {
             foreach (ChatMessage msg in session.Messages)
             {
-                if (msg.IsStreaming)
-                {
-                    msg.IsStreaming = false;
-                }
+                if (msg.IsStreaming) msg.IsStreaming = false;
             }
 
-            _activeTurns.TryRemove(session.Id, out _);
+            _activeTurns.TryRemove(new KeyValuePair<string, ActiveTurnContext>(session.Id, activeContext));
+            activeContext.Dispose();
             HarnessWorkspaceStore.Shared.IsAgentBusy = false;
             SaveAndNotify(session);
+        }
+    }
+
+    static void RecordIterationLimitReached(HarnessSession session, ChatMessage? lastAssistantMessage)
+    {
+        string limitMessage = $"Stopped after reaching the maximum tool iteration limit ({MaxToolIterationsPerTurn}).";
+        if (lastAssistantMessage is not null)
+        {
+            lastAssistantMessage.ErrorMessage = string.IsNullOrWhiteSpace(lastAssistantMessage.ErrorMessage)
+                ? limitMessage
+                : $"{lastAssistantMessage.ErrorMessage}\n{limitMessage}";
+        }
+
+        HarnessWorkspaceStore.Shared.LastStatusBanner = limitMessage;
+        Log($"[AgentLoop] {limitMessage} Session='{session.Id}'.", LogLevel.Warning, isRun: IsLogEnabled);
+        SaveAndNotify(session);
+    }
+
+    static async Task TryCancelProviderAsync(ILlmProvider provider, string sessionId)
+    {
+        try
+        {
+            using CancellationTokenSource cancelCts = new(TimeSpan.FromSeconds(ProviderCancelTimeoutSeconds));
+            await provider.CancelActiveTurnAsync(sessionId, cancelCts.Token).WaitAsync(cancelCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log($"[AgentLoop] Failed to notify provider cancellation for session '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
         }
     }
 
@@ -180,39 +216,44 @@ public sealed class AgentLoopService
 
         try
         {
-            await foreach (ProviderStreamEvent ev in provider.StreamTurnAsync(request, ct).ConfigureAwait(false))
+            IAsyncEnumerator<ProviderStreamEvent> enumerator = provider.StreamTurnAsync(request, ct).GetAsyncEnumerator(ct);
+            await using (enumerator.ConfigureAwait(false))
             {
-                switch (ev.Kind)
+                while (await enumerator.MoveNextAsync().AsTask().WaitAsync(ct).ConfigureAwait(false))
                 {
-                    case ProviderStreamEventKind.ContentDelta:
-                        assistantMessage.Content += ev.Text ?? string.Empty;
-                        break;
-                    case ProviderStreamEventKind.ThinkingDelta:
-                        assistantMessage.ThinkingContent += ev.Text ?? string.Empty;
-                        break;
-                    case ProviderStreamEventKind.FullContentSnapshot:
-                        assistantMessage.Content = ev.Text ?? string.Empty;
-                        break;
-                    case ProviderStreamEventKind.FullThinkingSnapshot:
-                        assistantMessage.ThinkingContent = ev.Text ?? string.Empty;
-                        break;
-                    case ProviderStreamEventKind.ToolCallRequested when ev.ToolCall is not null:
-                        requestedCalls.Add(ev.ToolCall);
-                        assistantMessage.ToolCalls.Add(ev.ToolCall);
-                        break;
-                    case ProviderStreamEventKind.Usage:
-                        assistantMessage.InputTokens = ev.InputTokens;
-                        assistantMessage.OutputTokens = ev.OutputTokens;
-                        assistantMessage.CacheHitTokens = ev.CacheHitTokens;
-                        break;
-                    case ProviderStreamEventKind.Error:
-                        assistantMessage.ErrorMessage = string.IsNullOrWhiteSpace(ev.ErrorMessage) ? ev.ErrorCode.ToString() : ev.ErrorMessage;
-                        HarnessWorkspaceStore.Shared.LastStatusBanner = assistantMessage.ErrorMessage;
-                        hasError = true;
-                        break;
-                }
+                    ProviderStreamEvent ev = enumerator.Current;
+                    switch (ev.Kind)
+                    {
+                        case ProviderStreamEventKind.ContentDelta:
+                            assistantMessage.Content += ev.Text ?? string.Empty;
+                            break;
+                        case ProviderStreamEventKind.ThinkingDelta:
+                            assistantMessage.ThinkingContent += ev.Text ?? string.Empty;
+                            break;
+                        case ProviderStreamEventKind.FullContentSnapshot:
+                            assistantMessage.Content = ev.Text ?? string.Empty;
+                            break;
+                        case ProviderStreamEventKind.FullThinkingSnapshot:
+                            assistantMessage.ThinkingContent = ev.Text ?? string.Empty;
+                            break;
+                        case ProviderStreamEventKind.ToolCallRequested when ev.ToolCall is not null:
+                            requestedCalls.Add(ev.ToolCall);
+                            assistantMessage.ToolCalls.Add(ev.ToolCall);
+                            break;
+                        case ProviderStreamEventKind.Usage:
+                            assistantMessage.InputTokens = ev.InputTokens;
+                            assistantMessage.OutputTokens = ev.OutputTokens;
+                            assistantMessage.CacheHitTokens = ev.CacheHitTokens;
+                            break;
+                        case ProviderStreamEventKind.Error:
+                            assistantMessage.ErrorMessage = string.IsNullOrWhiteSpace(ev.ErrorMessage) ? ev.ErrorCode.ToString() : ev.ErrorMessage;
+                            HarnessWorkspaceStore.Shared.LastStatusBanner = assistantMessage.ErrorMessage;
+                            hasError = true;
+                            break;
+                    }
 
-                HarnessWorkspaceStore.Shared.NotifyStateChanged();
+                    HarnessWorkspaceStore.Shared.NotifyStateChanged();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -241,7 +282,7 @@ public sealed class AgentLoopService
             ct.ThrowIfCancellationRequested();
             if (ToolRegistry.Shared.RequiresConfirmation(call.ToolName))
             {
-                bool approved = approvalCallback is not null && await approvalCallback(call).ConfigureAwait(false);
+                bool approved = approvalCallback is not null && await approvalCallback(call).WaitAsync(ct).ConfigureAwait(false);
                 if (!approved)
                 {
                     call.Status = ToolExecutionStatus.Denied;
@@ -256,32 +297,41 @@ public sealed class AgentLoopService
 
             Stopwatch timer = Stopwatch.StartNew();
             ToolExecutionContext toolContext = new(session.Id, session.WorkingDirectory, session.IsEphemeral, ct);
-            ToolExecutionResult result = await ToolRegistry.Shared.ExecuteToolAsync(call.ToolName, call.ArgumentsJson, toolContext).ConfigureAwait(false);
+            ToolExecutionResult result = await ToolRegistry.Shared.ExecuteToolAsync(call.ToolName, call.ArgumentsJson, toolContext).WaitAsync(ct).ConfigureAwait(false);
             timer.Stop();
 
+            string output = result.Output ?? string.Empty;
+            string summary = result.Summary ?? string.Empty;
             call.ElapsedMs = timer.ElapsedMilliseconds;
             call.Status = ct.IsCancellationRequested ? ToolExecutionStatus.Canceled : result.Succeeded ? ToolExecutionStatus.Succeeded : ToolExecutionStatus.Failed;
-            call.ResultSummary = result.Summary;
-            call.FullOutputLength = result.Output.Length;
-            call.IsTruncated = result.Summary.Contains("(truncated)", StringComparison.OrdinalIgnoreCase);
+            call.ResultSummary = summary;
+            call.FullOutputLength = output.Length;
+            call.IsTruncated = summary.Contains("(truncated)", StringComparison.OrdinalIgnoreCase);
             call.DiffBefore = result.DiffBefore;
             call.DiffAfter = result.DiffAfter;
             call.AffectedPath = result.AffectedPath;
             call.CheckpointId = result.CheckpointId;
 
-            List<AttachmentItem> inlineAttachments = await MaterializeInlineImageAsync(session, call.ToolName, result).ConfigureAwait(false);
-            string payloadText = result.Succeeded ? result.Output : $"ERROR: {result.ErrorMessage ?? result.Output}";
+            (List<AttachmentItem> inlineAttachments, string? imageWarning) = await MaterializeInlineImageAsync(session, call.ToolName, result, ct).ConfigureAwait(false);
+            string payloadText = result.Succeeded ? output : $"ERROR: {result.ErrorMessage ?? output}";
+            if (imageWarning is not null)
+            {
+                payloadText = string.IsNullOrEmpty(payloadText) ? $"WARNING: {imageWarning}" : $"{payloadText}\nWARNING: {imageWarning}";
+                call.ResultSummary = string.IsNullOrWhiteSpace(call.ResultSummary) ? imageWarning : $"{call.ResultSummary} ({imageWarning})";
+            }
+
             AppendToolResultMessage(session, call, payloadText, inlineAttachments);
             HarnessWorkspaceStore.Shared.NotifyStateChanged();
         }
     }
 
-    static async Task<List<AttachmentItem>> MaterializeInlineImageAsync(HarnessSession session, string toolName, ToolExecutionResult result)
+    static async Task<(List<AttachmentItem> Attachments, string? Warning)> MaterializeInlineImageAsync(
+        HarnessSession session,
+        string toolName,
+        ToolExecutionResult result,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(result.InlineImageBase64))
-        {
-            return [];
-        }
+        if (string.IsNullOrWhiteSpace(result.InlineImageBase64)) return ([], null);
 
         try
         {
@@ -290,18 +340,20 @@ public sealed class AgentLoopService
             string extension = mimeType.Contains("jpeg", StringComparison.OrdinalIgnoreCase) ? "jpg" : "png";
             AttachmentItem attachment = await SessionAttachmentService.Shared
                 .AddAttachmentFromBytesAsync(session.Id, session.IsEphemeral, $"{toolName}.{extension}", imageBytes, mimeType)
+                .WaitAsync(ct)
                 .ConfigureAwait(false);
-            return [attachment];
+            return ([attachment], null);
         }
         catch (FormatException ex)
         {
-            Log($"[AgentLoop] Invalid inline image Base64 from tool '{toolName}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
-            return [];
+            string warning = $"Invalid inline image Base64 from tool '{toolName}'; image attachment was omitted.";
+            Log($"[AgentLoop] {warning} ({ex.Message})", LogLevel.Warning, isRun: IsLogEnabled);
+            HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
+            return ([], warning);
         }
     }
 
-    static void AppendToolResultMessage(HarnessSession session, ToolCallRecord call, string content, List<AttachmentItem> attachments)
-    {
+    static void AppendToolResultMessage(HarnessSession session, ToolCallRecord call, string content, List<AttachmentItem> attachments) =>
         session.Messages.Add(new ChatMessage
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -311,34 +363,35 @@ public sealed class AgentLoopService
             Attachments = attachments,
             TimestampUtc = DateTimeOffset.UtcNow
         });
-    }
 
-    static CompiledSystemPrompt CompileLiveSystemPrompt(HarnessSession session, string promptText)
+    static CompiledSystemPrompt CompileLiveSystemPrompt(HarnessSession session, string promptText, string activeModelId)
     {
         RuleCatalogSnapshot rules = RuleCatalogService.Shared.BuildSnapshot(session.WorkingDirectory);
         SkillCatalogSnapshot skills = SkillCatalogService.Shared.BuildSnapshot(session.WorkingDirectory);
         IReadOnlyList<SkillEntry> invokedSkills = SkillCatalogService.ExtractInvokedSkills(promptText, skills.ActiveSkills);
         string providerRule = session.ProviderKind == LlmProviderKind.AiStudioWeb ? AiStudioWebProvider.SingleToolCallRule : string.Empty;
-        string environmentSummary = $"OS: Windows; Runtime: .NET {Environment.Version}; Provider: {session.ProviderKind}; Model: {session.ModelId}";
+        string environmentSummary = $"OS: Windows; Runtime: .NET {Environment.Version}; Provider: {session.ProviderKind}; Model: {activeModelId}";
 
-        SystemPromptInput input = new(
+        return SystemPromptBuilder.Compile(new SystemPromptInput(
             session.WorkingDirectory,
             rules,
             skills.ActiveSkills,
             invokedSkills,
             Settings.CustomSystemPrompt.Value,
             providerRule,
-            environmentSummary);
-        return SystemPromptBuilder.Compile(input);
+            environmentSummary));
     }
+
+    static string ResolveActiveModelId(HarnessSession session) =>
+        !string.IsNullOrWhiteSpace(session.ModelId)
+            ? session.ModelId
+            : !string.IsNullOrWhiteSpace(Settings.ActiveModelId.Value)
+                ? Settings.ActiveModelId.Value
+                : AppConstants.DefaultModelId;
 
     static void MaybeAssignSessionTitle(HarnessSession session, string promptText)
     {
-        if (!string.Equals(session.Title, DefaultSessionTitle, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(promptText))
-        {
-            return;
-        }
-
+        if (!string.Equals(session.Title, DefaultSessionTitle, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(promptText)) return;
         string singleLine = promptText.Replace("\r", " ").Replace("\n", " ").Trim();
         session.Title = singleLine.Length <= MaxSessionTitleLength ? singleLine : singleLine[..MaxSessionTitleLength] + "...";
     }
@@ -351,11 +404,43 @@ public sealed class AgentLoopService
         }
         catch (InvalidOperationException ex)
         {
-            Log($"[AgentLoop] Deferred save while vault is locked: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            string warning = $"Session could not be saved while vault is locked: {ex.Message}";
+            Log($"[AgentLoop] {warning}", LogLevel.Warning, isRun: IsLogEnabled);
+            HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
         }
 
         HarnessWorkspaceStore.Shared.NotifyStateChanged();
     }
 
-    sealed record ActiveTurnContext(ILlmProvider Provider, CancellationTokenSource Cts);
+    sealed class ActiveTurnContext(ILlmProvider provider, CancellationTokenSource cts) : IDisposable
+    {
+        readonly Lock _gate = new();
+        bool _disposed;
+
+        /// <summary>Gets the LLM provider running this turn.</summary>
+        public ILlmProvider Provider { get; } = provider;
+
+        /// <summary>Gets the linked cancellation token for this turn.</summary>
+        public CancellationToken Token => cts.Token;
+
+        /// <summary>Signals cancellation when the context has not yet been disposed.</summary>
+        public void TryCancel()
+        {
+            lock (_gate)
+            {
+                if (!_disposed) cts.Cancel();
+            }
+        }
+
+        /// <summary>Marks the context disposed and releases the underlying cancellation token source.</summary>
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                cts.Dispose();
+            }
+        }
+    }
 }

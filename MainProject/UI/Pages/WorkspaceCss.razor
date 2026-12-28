@@ -1,31 +1,67 @@
 @namespace MyCoolHarness.MainProject.UI.Pages
 
 @{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceElevated = AppColors.SurfaceElevated.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
     string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
-    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
 }
 
 <style>
-    .workspace-shell {
+    .workspace-root {
+        display: flex;
+        flex-direction: column;
         width: @(AppMeasures.Percent.Full)%;
-        height: @(AppMeasures.Viewport.Full)vh;
-        padding: @(AppMeasures.Space.Large)px;
-        box-sizing: border-box;
+        height: @(AppMeasures.Percent.Full)%;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
         background: transparent;
     }
 
-    .workspace-placeholder-card {
-        max-width: 520px;
+    .workspace-body {
+        flex: 1;
+        display: flex;
+        flex-direction: row;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
     }
 
-    .workspace-title {
+    .workspace-main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+        background: transparent;
+    }
+
+    .workspace-status-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px10)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px14)px;
+        background: @surfaceElevated;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @warning;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+        flex-shrink: 0;
+    }
+
+    .workspace-status-text {
+        font-size: @(AppMeasures.Font.Small)px;
         color: @textPrimary;
-        font-size: @(AppMeasures.Font.Large)px;
-        font-weight: 600;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
-    .workspace-subtitle {
-        color: @textSecondary;
-        font-size: @(AppMeasures.Font.Medium)px;
+    .workspace-status-close {
+        padding: 0 @(AppMeasures.Space.Px6)px;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        flex-shrink: 0;
     }
 </style>

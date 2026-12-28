@@ -20,5 +20,8 @@ public static class UiConstants
 
         /// <summary>Minimum display time for splash screens.</summary>
         public const int SplashMinimumMs = 0;
+
+        /// <summary>Duration before transient copied confirmation labels revert to their default text.</summary>
+        public const int CopiedFeedbackMs = 1500;
     }
 }

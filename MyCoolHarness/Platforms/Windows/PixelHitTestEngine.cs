@@ -297,7 +297,8 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
             Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT, BindFlags = 0, CPUAccessFlags = 0, MiscFlags = 0
         };
-        D3dDevice!.CreateTexture2D(in gpuDesc, null, out GpuCacheTexture);
+        if (D3dDevice is null) return;
+        D3dDevice.CreateTexture2D(in gpuDesc, null, out GpuCacheTexture);
         GpuCachePointer = Marshal.GetComInterfaceForObject(GpuCacheTexture, typeof(ID3D11Texture2D));
     }
 

@@ -1,22 +1,354 @@
 <?xml version="1.0" encoding="utf-8"?>
 <strings>
   <LanguageName>English</LanguageName>
+
   <s name="AppTitle">MyCoolHarness</s>
   <s name="AppDescription">Local and cloud AI workspace</s>
+
   <s name="SettingLanguage">Language</s>
   <s name="LanguageSystem">Follow Windows</s>
-  <s name="SettingsTitle">Settings</s>
-  <s name="SettingsSaved">Settings saved.</s>
+
   <s name="ButtonSave">Save</s>
   <s name="ButtonCancel">Cancel</s>
   <s name="ButtonRetry">Retry</s>
   <s name="ButtonClose">Close</s>
   <s name="ButtonOpenFolder">Open folder</s>
+  <s name="ButtonBrowse">Browse</s>
+  <s name="ButtonAdd">Add</s>
+  <s name="ButtonRemove">Remove</s>
+  <s name="ButtonRefresh">Refresh</s>
+  <s name="ButtonCopy">Copy</s>
+  <s name="LabelCopied">Copied</s>
+  <s name="ButtonClear">Clear</s>
+  <s name="ButtonReset">Reset</s>
+  <s name="ButtonApply">Apply</s>
+  <s name="ButtonExpand">Expand</s>
+  <s name="ButtonCollapse">Collapse</s>
+  <s name="LabelEnabled">On</s>
+  <s name="LabelDisabled">Off</s>
+  <s name="LabelSearch">Search</s>
+  <s name="LabelTokensCount">{0} tokens</s>
+  <s name="LabelCharsCount">{0} chars</s>
+  <s name="LabelBytesCount">{0} bytes</s>
+
   <s name="StatusReady">Ready</s>
   <s name="StatusWorking">Operation in progress.</s>
   <s name="StatusCompleted">Operation completed.</s>
   <s name="StatusCanceled">Operation canceled.</s>
   <s name="StatusFailed">The operation could not be completed.</s>
+  <s name="SettingsSaved">Settings saved.</s>
   <s name="ErrorSettingsLoad">Failed to load settings: {0}</s>
   <s name="ErrorSettingsSave">Failed to save settings: {0}</s>
+
+  <s name="HeaderChangeWorkspace">Select workspace folder</s>
+  <s name="HeaderNoWorkspace">No folder selected</s>
+  <s name="HeaderRulesAndSkills">Rules &amp; Skills</s>
+  <s name="HeaderToolManager">Tool Manager</s>
+  <s name="HeaderProcessMonitor">Process Monitor</s>
+  <s name="HeaderPasswordVault">Password Vault</s>
+  <s name="HeaderSettings">Settings</s>
+  <s name="HeaderToggleSidebar">Toggle sidebar</s>
+  <s name="HeaderEphemeralBadge">Ephemeral (RAM)</s>
+  <s name="HeaderToggleTheme">Switch theme</s>
+  <s name="WindowMinimize">Minimize</s>
+  <s name="WindowMaximize">Maximize</s>
+  <s name="WindowRestore">Restore</s>
+  <s name="WindowClose">Close window</s>
+
+  <s name="SidebarSessionsTitle">Sessions</s>
+  <s name="SidebarNewSession">New Chat</s>
+  <s name="SidebarNewEphemeralSession">Private (RAM) Chat</s>
+  <s name="SidebarSearchPlaceholder">Search sessions...</s>
+  <s name="SidebarNoSessions">No sessions yet.</s>
+  <s name="SidebarMessageCount">{0} messages</s>
+  <s name="SidebarSessionLocked">Locked</s>
+  <s name="SidebarSessionEphemeral">RAM</s>
+  <s name="SidebarDeleteSession">Delete session</s>
+  <s name="SidebarWorkspaceLabel">Active Workspace</s>
+  <s name="SidebarVaultLocked">Vault locked</s>
+  <s name="SidebarVaultUnlocked">Vault unlocked</s>
+  <s name="SessionUntitled">New session</s>
+
+  <s name="OnboardingTitle">Welcome to MyCoolHarness</s>
+  <s name="OnboardingSubtitle">Choose a workspace folder, configure a provider, and start your first task.</s>
+  <s name="OnboardingStepWorkspace">1. Select a workspace folder</s>
+  <s name="OnboardingStepWorkspaceDesc">AGENTS.md rules, skills, and file tools operate relative to this folder.</s>
+  <s name="OnboardingStepProvider">2. Pick a model provider</s>
+  <s name="OnboardingStepProviderDesc">Use AI Studio WebView2, Gemini API, or local llama.cpp GGUF models.</s>
+  <s name="OnboardingStepStart">3. Start chatting</s>
+  <s name="OnboardingStepStartDesc">Type a prompt, drop files, or attach a screenshot.</s>
+  <s name="OnboardingStartButton">Start First Chat</s>
+  <s name="OnboardingConfigureProviders">Provider Settings</s>
+
+  <s name="ProviderLabel">Provider</s>
+  <s name="ProviderAiStudioWeb">AI Studio Web</s>
+  <s name="ProviderGeminiApi">Gemini API</s>
+  <s name="ProviderLlamaCpp">Local (llama.cpp)</s>
+  <s name="ModelLabel">Model</s>
+  <s name="ThinkingLevelLabel">Thinking Level</s>
+  <s name="ThinkingOff">Off</s>
+  <s name="ThinkingLow">Low</s>
+  <s name="ThinkingMedium">Medium</s>
+  <s name="ThinkingHigh">High</s>
+  <s name="ThinkingXHigh">XHigh</s>
+  <s name="ProviderOpenAiStudio">AI Studio Window</s>
+  <s name="ProviderVisionSupported">Vision</s>
+  <s name="ProviderVisionUnsupported">Text only</s>
+  <s name="ProviderNoModels">No models found</s>
+
+  <s name="ComposerPlaceholder">Write a task or question... (Enter to send, Shift+Enter for new line)</s>
+  <s name="ComposerSend">Send</s>
+  <s name="ComposerStop">Stop</s>
+  <s name="ComposerAttachFile">Attach file</s>
+  <s name="ComposerPasteImage">Paste image from clipboard</s>
+  <s name="ComposerCaptureScreen">Attach screenshot</s>
+  <s name="ComposerDropOverlay">Drop files to attach</s>
+  <s name="ComposerShortcutHint">Enter: Send · Shift+Enter: New line</s>
+  <s name="ComposerEphemeralNotice">Ephemeral session: attachments and transcripts stay in RAM only.</s>
+  <s name="ComposerNoActiveSession">Select or create a session first.</s>
+  <s name="ComposerNoClipboardImage">No image found on the clipboard.</s>
+  <s name="ComposerScreenCaptureFailed">Failed to capture screenshot.</s>
+  <s name="ComposerVisionWarning">The selected model does not support image inputs.</s>
+  <s name="ComposerAttachmentFailed">Could not attach file: {0}</s>
+
+  <s name="AttachmentTitle">Attachments</s>
+  <s name="AttachmentCount">{0} attachments</s>
+  <s name="AttachmentRemove">Remove attachment</s>
+  <s name="AttachmentKindImage">Image</s>
+  <s name="AttachmentKindFile">File</s>
+  <s name="AttachmentEphemeralBadge">RAM attachment</s>
+
+  <s name="RoleSystem">System</s>
+  <s name="RoleUser">User</s>
+  <s name="RoleAssistant">Assistant</s>
+  <s name="RoleTool">Tool</s>
+  <s name="MessageStreaming">Streaming response...</s>
+  <s name="MessageCopy">Copy text</s>
+  <s name="MessageRegenerate">Regenerate</s>
+  <s name="MessageUsageFormat">Input: {0} · Output: {1} tokens</s>
+  <s name="TranscriptScrollToBottom">Scroll to bottom</s>
+  <s name="TranscriptEmptyHint">Send a message or drop files to start the conversation.</s>
+  <s name="TranscriptCompactedBadge">Context compacted</s>
+  <s name="TranscriptCompactButton">Compact context</s>
+
+  <s name="ThinkingBlockTitle">Thinking Process</s>
+  <s name="ThinkingBlockStreaming">Thinking...</s>
+  <s name="ThinkingShow">Show thinking</s>
+  <s name="ThinkingHide">Hide thinking</s>
+  <s name="ThinkingEmpty">No reasoning trace.</s>
+
+  <s name="ToolStatusPendingApproval">Pending approval</s>
+  <s name="ToolStatusRunning">Running</s>
+  <s name="ToolStatusSucceeded">Succeeded</s>
+  <s name="ToolStatusFailed">Failed</s>
+  <s name="ToolStatusDenied">Denied</s>
+  <s name="ToolStatusCanceled">Canceled</s>
+  <s name="ToolStatusReverted">Reverted</s>
+  <s name="ToolApprove">Approve</s>
+  <s name="ToolApproveAlways">Always approve</s>
+  <s name="ToolDeny">Deny</s>
+  <s name="ToolRevert">Revert change</s>
+  <s name="ToolArgumentsLabel">Arguments</s>
+  <s name="ToolOutputLabel">Output</s>
+  <s name="ToolCopyOutput">Copy output</s>
+  <s name="ToolOutputTruncated">Output truncated</s>
+  <s name="ToolDurationMs">{0} ms</s>
+  <s name="ToolRevertedNotice">File restored from checkpoint.</s>
+
+  <s name="DiffTitle">File Diff</s>
+  <s name="DiffAddedCount">+{0} added</s>
+  <s name="DiffRemovedCount">-{0} removed</s>
+  <s name="DiffNoChanges">No changes.</s>
+  <s name="DiffCopy">Copy diff</s>
+  <s name="DiffBinarySkipped">Text diff preview is skipped for binary files.</s>
+
+  <s name="RulesAndSkillsTitle">Rules, Skills &amp; System Prompt</s>
+  <s name="TabMultiAgentsMd">AGENTS.md Rules</s>
+  <s name="TabSkillCatalog">Skill Catalog</s>
+  <s name="TabSystemPromptPreview">System Prompt Preview</s>
+
+  <s name="AgentsMdActiveBadge">{0} AGENTS.md active</s>
+  <s name="AgentsMdNoneBadge">No AGENTS.md</s>
+  <s name="AgentsMdAutoLoadLabel">Auto-load workspace AGENTS.md files</s>
+  <s name="AgentsMdAutoLoadDesc">Includes AGENTS.md files discovered from the active workspace directory upward.</s>
+  <s name="AgentsMdAddFile">Add Rule File</s>
+  <s name="AgentsMdEmpty">No active or registered AGENTS.md files found.</s>
+  <s name="AgentsMdSourceWorkspace">Workspace</s>
+  <s name="AgentsMdSourceManual">Manual</s>
+  <s name="AgentsMdFileMissing">File missing</s>
+  <s name="AgentsMdOrderHint">Files are injected into the system prompt in listed order.</s>
+
+  <s name="SkillsExcludedCount">{0} excluded</s>
+  <s name="SkillsActiveCount">{0} skills active</s>
+  <s name="SkillsAddDirectory">Add Skill Directory</s>
+  <s name="SkillsAddFile">Add Skill File</s>
+  <s name="SkillsDirectoriesHeading">Scanned Directories</s>
+  <s name="SkillsDirectFilesHeading">Direct Skill Files</s>
+  <s name="SkillsSearchPlaceholder">Search skills...</s>
+  <s name="SkillsEmpty">No matching skills found in the catalog.</s>
+  <s name="SkillsExclude">Exclude</s>
+  <s name="SkillsInclude">Include</s>
+  <s name="SkillsExcludedBadge">Excluded</s>
+  <s name="SkillsDirectoryMissing">Directory missing</s>
+
+  <s name="PromptPreviewTitle">Compiled System Prompt</s>
+  <s name="PromptPreviewShowTokens">Show estimated token counts</s>
+  <s name="PromptPreviewSummary">Total: {0} tokens · {1} chars</s>
+  <s name="PromptPreviewCopy">Copy prompt</s>
+  <s name="PromptPreviewEmpty">No system prompt content to preview.</s>
+
+  <s name="SettingsTitle">Settings</s>
+  <s name="TabSettingsProviders">Providers</s>
+  <s name="TabSettingsLocalGguf">Local GGUF</s>
+  <s name="TabSettingsPrivacyVault">Privacy &amp; Vault</s>
+  <s name="TabSettingsAppearanceWindow">Appearance &amp; Window</s>
+  <s name="SettingsResetDefaults">Reset defaults</s>
+
+  <s name="SettingsAiStudioSection">AI Studio WebView2</s>
+  <s name="SettingsBrowserIdentity">Browser Identity</s>
+  <s name="SettingsAiStudioInPrivate">InPrivate Profile</s>
+  <s name="SettingsAiStudioInPrivateDesc">Launches the AI Studio session without storing persistent cookies.</s>
+  <s name="SettingsAiStudioShowWindow">Show window on startup</s>
+  <s name="SettingsAiStudioShowWindowDesc">Displays the automation browser window by default.</s>
+  <s name="SettingsGeminiApiSection">Gemini REST API</s>
+  <s name="SettingsGeminiApiKey">API Key</s>
+  <s name="SettingsGeminiApiKeyPlaceholder">Enter a new API key...</s>
+  <s name="SettingsGeminiApiKeySaved">Key is stored encrypted with DPAPI.</s>
+  <s name="SettingsGeminiApiKeyMissing">No API key saved.</s>
+  <s name="SettingsGeminiBaseUrl">Custom API Base URL</s>
+  <s name="SettingsTemperature">Temperature</s>
+  <s name="SettingsMaxOutputTokens">Max Output Tokens</s>
+  <s name="SettingsCustomSystemPrompt">Custom System Prompt</s>
+  <s name="SettingsCustomSystemPromptPlaceholder">Extra instructions appended to every session...</s>
+
+  <s name="SettingsLlamaExecutable">llama-server.exe Path</s>
+  <s name="SettingsLlamaPort">Server Port</s>
+  <s name="SettingsGgufDirectory">GGUF Models Directory</s>
+  <s name="SettingsGgufDirectFiles">Direct GGUF Files</s>
+  <s name="SettingsGgufAddFile">Add GGUF File</s>
+  <s name="SettingsLlamaMmproj">Vision Projector (mmproj)</s>
+  <s name="SettingsLlamaContextLength">Context Length</s>
+  <s name="SettingsLlamaGpuLayers">GPU Layers</s>
+  <s name="SettingsLlamaCacheReuse">KV Cache Reuse Tokens</s>
+  <s name="SettingsLlamaStartServer">Start Server</s>
+  <s name="SettingsLlamaStopServer">Stop Server</s>
+  <s name="SettingsLlamaRunning">Running</s>
+  <s name="SettingsLlamaStopped">Stopped</s>
+  <s name="SettingsGgufEmpty">No GGUF model files discovered yet.</s>
+
+  <s name="SettingsEncryptionMode">Session Encryption Mode</s>
+  <s name="EncryptionModeDpapi">Windows DPAPI (Automatic)</s>
+  <s name="EncryptionModePassword">User Password (AES-GCM)</s>
+  <s name="SettingsOpenVaultModal">Manage Password Vault</s>
+  <s name="SettingsMaxContextTokens">Max Context Tokens</s>
+  <s name="SettingsCompactionRatio">Auto-Compaction Ratio (0-1)</s>
+  <s name="SettingsEphemeralNote">Private (RAM) sessions never write chats, attachments, tool outputs, or checkpoints to disk.</s>
+
+  <s name="SettingsTheme">Theme</s>
+  <s name="ThemeStudioObsidian">Studio Obsidian (Dark)</s>
+  <s name="ThemeStudioAlabaster">Studio Alabaster (Light)</s>
+  <s name="SettingsMinimumAlpha">Minimum Clickable Alpha (0-255)</s>
+  <s name="SettingsMinimumAlphaDesc">At 255 only fully opaque pixels capture clicks; transparent areas pass through.</s>
+  <s name="SettingsDefaultWorkingDir">Default Working Directory</s>
+  <s name="SettingsEnableLogging">Enable Diagnostic Logging</s>
+  <s name="SettingsResetWindowBounds">Reset Window Position</s>
+
+  <s name="ToolManagerTitle">Tool Manager</s>
+  <s name="ToolManagerAutoExecute">Auto-execute unrestricted tools</s>
+  <s name="ToolManagerAutoExecuteDesc">When disabled, every tool call prompts for confirmation before running.</s>
+  <s name="ToolManagerSearchPlaceholder">Search tools...</s>
+  <s name="ToolPolicyAllow">Auto</s>
+  <s name="ToolPolicyConfirm">Ask</s>
+  <s name="ToolPolicyDisable">Disabled</s>
+  <s name="ToolManagerEmpty">No matching tools found.</s>
+  <s name="ToolManagerResetPolicies">Reset policies</s>
+
+  <s name="ProcessMonitorTitle">Process Monitor</s>
+  <s name="ProcessKindPwsh">Persistent pwsh</s>
+  <s name="ProcessKindLlamaServer">llama-server</s>
+  <s name="ProcessKindChild">Child Command</s>
+  <s name="ProcessColumnPid">PID</s>
+  <s name="ProcessColumnKind">Kind</s>
+  <s name="ProcessColumnStatus">Status</s>
+  <s name="ProcessTerminate">Terminate</s>
+  <s name="ProcessMonitorEmpty">No active tracked child processes.</s>
+  <s name="ProcessJobBoundBadge">Bound to Windows Job Object</s>
+
+  <s name="VaultModalTitle">Password Vault</s>
+  <s name="VaultUnlockDescription">Enter your vault password to access encrypted sessions.</s>
+  <s name="VaultSetupDescription">Choose a strong password to encrypt your sessions with AES-GCM.</s>
+  <s name="VaultPasswordLabel">Password</s>
+  <s name="VaultPasswordPlaceholder">Vault password...</s>
+  <s name="VaultConfirmPasswordLabel">Confirm Password</s>
+  <s name="VaultConfirmPasswordPlaceholder">Re-enter password...</s>
+  <s name="VaultUnlockButton">Unlock</s>
+  <s name="VaultLockButton">Lock Vault</s>
+  <s name="VaultSavePasswordButton">Set Password</s>
+  <s name="VaultPasswordEmpty">Password cannot be empty.</s>
+  <s name="VaultPasswordMismatch">Passwords do not match.</s>
+  <s name="VaultInvalidPassword">Incorrect password or vault could not be unlocked.</s>
+  <s name="VaultUnlockedNotice">Password vault unlocked.</s>
+  <s name="VaultLockedNotice">Password vault locked.</s>
+  <s name="VaultDpapiNote">Windows DPAPI mode is active. Switch to user password mode under Privacy &amp; Vault.</s>
+
+  <s name="ErrorNotAuthenticated">Provider session is not signed in. Please authenticate first.</s>
+  <s name="ErrorMissingApiKey">Gemini API key is not configured.</s>
+  <s name="ErrorServerNotRunning">Local llama-server is not running or unreachable.</s>
+  <s name="ErrorRateLimited">Rate limit exceeded. Try again shortly.</s>
+  <s name="ErrorAttachmentUpload">Failed to upload attachments to the provider.</s>
+  <s name="ErrorVisionNotSupported">The selected model does not support image inputs.</s>
+  <s name="ErrorNetwork">A network error occurred.</s>
+  <s name="ErrorProtocol">Unexpected provider response received.</s>
+  <s name="ErrorTimeout">The request timed out.</s>
+  <s name="ErrorUnexpected">Unexpected error: {0}</s>
+  <s name="ErrorDirectoryNotFound">Selected directory does not exist.</s>
+  <s name="ErrorSessionOpen">Unable to open session. Unlock the password vault if it is encrypted.</s>
+
+  <s name="LabelAll">All</s>
+  <s name="LabelName">Name</s>
+  <s name="LabelDescription">Description</s>
+  <s name="LabelContent">Content</s>
+  <s name="LabelShowTarget">Show {0}</s>
+  <s name="LabelHideTarget">Hide {0}</s>
+
+  <s name="SkillsQuickCreateButton">+ Quick SKILL.md</s>
+  <s name="SkillsQuickCreateTitle">New Quick SKILL.md</s>
+  <s name="SkillsQuickCreateDescPlaceholder">When and how to use this skill</s>
+  <s name="SkillsQuickCreateContentPlaceholder">Markdown instructions...</s>
+  <s name="SkillsExcludeAll">Exclude All</s>
+  <s name="SkillsEnableAll">Enable All</s>
+  <s name="SkillsAddedDirectory">Added directory: {0}</s>
+  <s name="SkillsAddedFiles">Added {0} skill file(s).</s>
+  <s name="SkillsNameRequired">Skill name cannot be empty.</s>
+  <s name="SkillsCreatedNotice">Created skill: {0}</s>
+
+  <s name="PromptPreviewColSection">Section</s>
+  <s name="PromptPreviewColChars">Chars</s>
+  <s name="PromptPreviewColTokens">Tokens</s>
+
+  <s name="SettingsTestConnection">Test Connection</s>
+  <s name="SettingsLlamaMmprojPlaceholder">Auto-detect matching *mmproj*.gguf sibling</s>
+  <s name="SettingsLlamaMmprojHint">Leave blank to auto-discover sibling *mmproj*.gguf vision projectors next to the model.</s>
+  <s name="SettingsLlamaPropsStatus">/props Status</s>
+  <s name="SettingsLlamaCapContext">Context</s>
+  <s name="SettingsLlamaCapSlots">Slots</s>
+  <s name="SettingsLlamaCapVision">Vision</s>
+  <s name="SettingsLlamaCapTools">Tools</s>
+  <s name="SettingsLlamaCapChatFormat">Chat Format</s>
+
+  <s name="ToolMutatesBadge">Mutates</s>
+  <s name="ToolParamsCount">{0} param(s)</s>
+  <s name="ProcessColumnCommandSession">Command / Session</s>
+  <s name="ProcessTerminatedNotice">Terminated PID {0}.</s>
+  <s name="ProcessTerminateFailed">Could not terminate PID {0}.</s>
+  <s name="VaultMigratedNotice">Migrated {0} session(s) to {1}.</s>
+
+  <s name="ValidationAlphaRange">Minimum clickable alpha must be between 0 and 255.</s>
+  <s name="ValidationPortRange">Port must be between 1024 and 65535.</s>
+  <s name="ValidationContextMin">Context length must be at least 512.</s>
+  <s name="ValidationCacheReuseMin">Cache reuse tokens must be 0 or greater.</s>
+  <s name="ValidationTemperatureRange">Temperature must be between 0.0 and 2.0.</s>
+  <s name="ValidationMaxOutputTokensPositive">Max output tokens must be a positive integer.</s>
+  <s name="ValidationMaxContextMin">Maximum context tokens must be at least 1024.</s>
+  <s name="ValidationCompactionRatioRange">Compaction trigger ratio must be between 0.01 and 1.0.</s>
 </strings>

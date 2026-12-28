@@ -1,0 +1,57 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+
+@{
+    string border = AppColors.ControlBorder.ToRgbaHex(true);
+    string bg = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string hover = AppColors.ControlHover.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+}
+
+<style>
+    .provider-selector-bar {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-wrap: nowrap;
+        min-width: 0;
+    }
+
+    .selector-control {
+        height: @(AppMeasures.Size.Px28)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        font-size: @(AppMeasures.Font.Small)px;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        min-width: 0;
+    }
+
+    .selector-provider {
+        max-width: @(AppMeasures.Size.Px140)px;
+    }
+
+    .selector-model {
+        max-width: @(AppMeasures.Size.Px220)px;
+    }
+
+    .selector-thinking {
+        max-width: @(AppMeasures.Size.Px110)px;
+    }
+
+    .selector-action-btn {
+        width: @(AppMeasures.Size.Px28)px;
+        height: @(AppMeasures.Size.Px28)px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        background: @bg;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Small)px;
+        flex-shrink: 0;
+    }
+
+    .selector-action-btn:hover {
+        background: @hover;
+    }
+</style>

@@ -1,0 +1,52 @@
+@inherits HarnessComponentBase
+<ModalSharedCss />
+
+@switch (WorkspaceModalState.Shared.ActiveModal)
+{
+    case WorkspaceModalKind.RulesAndSkills:
+        <RulesAndSkillsModal IsVisible="true" OnClose="HandleClose" />
+        break;
+    case WorkspaceModalKind.Settings:
+        <SettingsModal IsVisible="true" OnClose="HandleClose" />
+        break;
+    case WorkspaceModalKind.ToolManager:
+        <ToolManagerModal IsVisible="true" OnClose="HandleClose" />
+        break;
+    case WorkspaceModalKind.ProcessMonitor:
+        <ProcessMonitorModal IsVisible="true" OnClose="HandleClose" />
+        break;
+    case WorkspaceModalKind.PasswordVault:
+        <PasswordVaultModal IsVisible="true" OnClose="HandleClose" />
+        break;
+}
+
+@code {
+    bool _modalSubscribed;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (!_modalSubscribed)
+        {
+            WorkspaceModalState.Shared.Changed += HandleModalStateChanged;
+            _modalSubscribed = true;
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        if (_modalSubscribed)
+        {
+            WorkspaceModalState.Shared.Changed -= HandleModalStateChanged;
+            _modalSubscribed = false;
+        }
+
+        base.Dispose();
+    }
+
+    void HandleModalStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    static void HandleClose() => WorkspaceModalState.Shared.Close();
+}

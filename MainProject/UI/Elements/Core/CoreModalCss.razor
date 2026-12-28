@@ -1,80 +1,43 @@
 <style>
-    .core-modal-overlay{position:fixed;inset:0;z-index:@(AppMeasures.ZLayer.Modal)}
-    .core-modal-backdrop {
+    .core-modal-overlay {
         position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        @AppStyles.BuildBackdropFrost()
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: @(AppMeasures.Space.Px24)px;
-        box-sizing: border-box;
+        inset: 0;
         overscroll-behavior: contain;
-        z-index: @(AppMeasures.ZLayer.Modal);
-        animation: fadeIn @(AppMeasures.Duration.Normal)s ease-out;
     }
 
-    .core-modal-content {
-        width: @(AppMeasures.Percent.Most)%;
-        max-width: @(AppMeasures.Size.Px400)px;
-        max-height: @(AppMeasures.Viewport.Most)vh;
-        overflow-y: auto;
+    .core-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        @AppStyles.BuildBackdropFrost()
         overscroll-behavior: contain;
-        text-align: center;
-        animation: scaleIn @(AppMeasures.Duration.Normal)s cubic-bezier(0.16, 1, 0.3, 1);
-        box-sizing: border-box;
+        animation: modalFadeIn @(AppMeasures.Duration.Instant)s ease-out;
+    }
+
+    .core-popup-surface.core-modal-window-host {
+        display: contents;
+        position: static;
+        transform: none;
+    }
+
+    .core-modal-body {
+        padding: @(AppMeasures.Space.Px16)px;
+        text-align: start;
+        overscroll-behavior: contain;
     }
 
     .wobbling-animation {
-        animation: wobble @(AppMeasures.Duration.Slow)s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+        animation: modalWobble @(AppMeasures.Duration.Slow)s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
     }
 
-    @@keyframes fadeIn {
-        from {
-            opacity: 0;
-        }
-
-        to {
-            opacity: 1;
-        }
+    @@keyframes modalFadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
     }
 
-    @@keyframes scaleIn {
-        from {
-            transform: scale(0.9);
-            opacity: 0;
-        }
-
-        to {
-            transform: scale(1);
-            opacity: 1;
-        }
-    }
-
-    @@keyframes wobble {
-        0% {
-            transform: scale(0) rotate(-15deg);
-            opacity: 0;
-        }
-
-        40% {
-            transform: scale(1.1) rotate(10deg);
-            opacity: 1;
-        }
-
-        60% {
-            transform: scale(0.9) rotate(-5deg);
-        }
-
-        80% {
-            transform: scale(1.05) rotate(2deg);
-        }
-
-        100% {
-            transform: scale(1) rotate(0deg);
-        }
+    @@keyframes modalWobble {
+        0% { transform: scale(0.92) rotate(-4deg); opacity: 0; }
+        40% { transform: scale(1.03) rotate(2deg); opacity: 1; }
+        70% { transform: scale(0.98) rotate(-1deg); }
+        100% { transform: scale(1) rotate(0deg); }
     }
 </style>

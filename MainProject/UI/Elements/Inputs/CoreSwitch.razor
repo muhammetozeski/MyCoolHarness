@@ -1,0 +1,61 @@
+@inherits CoreElement
+@if (NeedsTooltip(AdditionalAttributes))
+{
+    <CoreTooltip Text="@base.Description(AdditionalAttributes)" Anchor="@DomElement" Flat="true" Id="@DescriptionId" ShowOnFocus="false">@SwitchControl()</CoreTooltip>
+}
+else
+{
+    @SwitchControl()
+}
+<CoreSwitchCss />
+
+@code {
+    [Parameter] public bool Checked { get; set; }
+    [Parameter] public EventCallback<bool> CheckedChanged { get; set; }
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public new string Description { get; set; } = string.Empty;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string CustomClass { get; set; } = string.Empty;
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    string StateClass => $"{(Checked ? "is-checked" : "is-unchecked")} {(Disabled ? "is-disabled" : "")}";
+
+    RenderFragment SwitchControl() => @<button @attributes="HtmlAttributes(AdditionalAttributes)"
+                                               @ref="NativeElement"
+                                               type="button"
+                                               role="switch"
+                                               aria-checked="@(Checked ? "true" : "false")"
+                                               aria-disabled="@(Disabled ? "true" : null)"
+                                               disabled="@Disabled"
+                                               class="core-switch @StateClass @CustomClass"
+                                               style="@NativeStyle(AdditionalAttributes)"
+                                               @onclick="ToggleAsync">
+        <span class="core-switch-track" aria-hidden="true">
+            <span class="core-switch-thumb"></span>
+        </span>
+        @if (!string.IsNullOrWhiteSpace(Label) || !string.IsNullOrWhiteSpace(Description))
+        {
+            <span class="core-switch-copy">
+                @if (!string.IsNullOrWhiteSpace(Label))
+                {
+                    <span class="core-switch-label">@Label</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Description))
+                {
+                    <span class="core-switch-desc">@Description</span>
+                }
+            </span>
+        }
+    </button>;
+
+    async Task ToggleAsync()
+    {
+        if (Disabled)
+        {
+            return;
+        }
+
+        Checked = !Checked;
+        await CheckedChanged.InvokeAsync(Checked);
+    }
+}

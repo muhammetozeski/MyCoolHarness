@@ -1,0 +1,94 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surface = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string surfaceHover = AppColors.ControlHover.ToRgbaHex(true);
+    string surfaceCode = AppColors.SurfaceCode.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+}
+
+<style>
+    .thinking-card {
+        display: flex;
+        flex-direction: column;
+        border-radius: @(AppMeasures.Radius.Small)px;
+        border: @(AppMeasures.Border.Thin)px solid @border;
+        background: @surface;
+        overflow: hidden;
+    }
+
+    .thinking-header-btn {
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px10)px;
+        background: @surface;
+        color: @textSecondary;
+        cursor: pointer;
+    }
+
+    .thinking-header-btn:hover {
+        background: @surfaceHover;
+        color: @textPrimary;
+    }
+
+    .thinking-header-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        width: @(AppMeasures.Percent.Full)%;
+    }
+
+    .thinking-header-left {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        min-width: 0;
+    }
+
+    .thinking-icon {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+    }
+
+    .thinking-title {
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+    }
+
+    .thinking-chars {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        font-family: @AppMeasures.Font.MonoStack;
+    }
+
+    .thinking-chevron {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+    }
+
+    .thinking-body {
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+        background: @surfaceCode;
+        max-height: @(AppMeasures.Size.Px280)px;
+        overflow-y: auto;
+    }
+
+    .thinking-text {
+        margin: 0;
+        font-family: @AppMeasures.Font.MonoStack;
+        font-size: @(AppMeasures.Font.Small)px;
+        line-height: @AppMeasures.LineHeight.Normal;
+        color: @textSecondary;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+    }
+
+    .thinking-empty {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+    }
+</style>

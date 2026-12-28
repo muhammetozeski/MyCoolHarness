@@ -137,7 +137,7 @@ public sealed class ToolRegistry
         string command = GetString(args, "command");
         string? explicitDirectory = GetOptionalString(args, "workingDirectory");
         bool forceDirectory = !string.IsNullOrWhiteSpace(explicitDirectory);
-        string targetDirectory = forceDirectory ? explicitDirectory! : context.WorkingDirectory;
+        string targetDirectory = string.IsNullOrWhiteSpace(explicitDirectory) ? context.WorkingDirectory : explicitDirectory;
         int timeoutSeconds = GetInt(args, "timeoutSeconds");
         return PwshSessionManager.Shared.ExecuteAsync(
             context.SessionId,

@@ -1,0 +1,236 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Platform
+
+<TitleHeaderBarCss />
+
+<AcrylicBar PinnedToBottom="false" Padding="@BarPadding" CustomClass="studio-title-bar">
+    <div class="title-bar-inner">
+        <div class="title-bar-left"
+             data-drag-handle="true"
+             @ondblclick="HandleHeaderDoubleClick">
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderToggleSidebar"
+                        title="@Strings.HeaderToggleSidebar"
+                        OnClick="HandleToggleSidebar">
+                @(IsSidebarOpen ? "◧" : "☰")
+            </IconButton>
+
+            <div class="title-brand" data-drag-handle="true">
+                <span class="title-status-dot @(IsBusy ? "is-busy" : "is-ready")"
+                      title="@(IsBusy ? Strings.StatusWorking : Strings.StatusReady)"></span>
+                <span class="title-brand-name">@Strings.AppTitle</span>
+            </div>
+
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="@AgentsBadgeClass"
+                        title="@Strings.HeaderRulesAndSkills"
+                        OnClick="OpenRulesModal">
+                <span class="title-badge-dot @(ActiveRulesCount > 0 ? "is-active" : "")"></span>
+                <span>@AgentsBadgeText</span>
+            </CoreButton>
+
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="title-pill-btn title-workspace-btn"
+                        title="@WorkspaceTooltip"
+                        OnClick="PickWorkspaceFolderAsync">
+                <span class="title-btn-icon">📁</span>
+                <span class="title-workspace-label">@WorkspaceFolderName</span>
+            </CoreButton>
+
+            @if (IsActiveSessionEphemeral)
+            {
+                <CoreChip Text="@Strings.HeaderEphemeralBadge"
+                          Icon="🛡"
+                          Background="@AppColors.SurfaceTintAccent"
+                          TextColor="@AppColors.TextPrimary"
+                          PaddingX="@AppMeasures.Space.Px8"
+                          PaddingY="@AppMeasures.Space.Px4"
+                          FontSize="@AppMeasures.Font.XSmall"
+                          Border="@($"{AppMeasures.Border.Thin}px solid {AppColors.Accent.ToRgbaHex(true)}")"
+                          CustomClass="title-ephemeral-chip" />
+            }
+        </div>
+
+        <div class="title-bar-center">
+            <ProviderModelSelector />
+        </div>
+
+        <div class="title-bar-right">
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderToolManager"
+                        title="@Strings.HeaderToolManager"
+                        OnClick="OpenToolManagerModal">
+                🧰
+            </IconButton>
+
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderProcessMonitor"
+                        title="@Strings.HeaderProcessMonitor"
+                        OnClick="OpenProcessMonitorModal">
+                ⚙
+            </IconButton>
+
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderToggleTheme"
+                        title="@Strings.HeaderToggleTheme"
+                        OnClick="ToggleTheme">
+                @(ThemeManager.Current.IsDark ? "☀" : "🌙")
+            </IconButton>
+
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderSettings"
+                        title="@Strings.HeaderSettings"
+                        OnClick="OpenSettingsModal">
+                ☰
+            </IconButton>
+
+            <div class="title-window-controls">
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="title-win-btn"
+                            aria-label="@Strings.WindowMinimize"
+                            title="@Strings.WindowMinimize"
+                            OnClick="MinimizeWindow">
+                    —
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="title-win-btn"
+                            aria-label="@(IsMaximized ? Strings.WindowRestore : Strings.WindowMaximize)"
+                            title="@(IsMaximized ? Strings.WindowRestore : Strings.WindowMaximize)"
+                            OnClick="HandleToggleMaximize">
+                    @(IsMaximized ? "❐" : "□")
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="title-win-btn title-win-close"
+                            aria-label="@Strings.WindowClose"
+                            title="@Strings.WindowClose"
+                            OnClick="CloseWindow">
+                    ✕
+                </CoreButton>
+            </div>
+        </div>
+    </div>
+</AcrylicBar>
+
+@code {
+    static readonly string BarPadding = $"{AppMeasures.Space.Px6}px {AppMeasures.Space.Px10}px";
+
+    /// <summary>Gets or sets whether the session sidebar is currently visible.</summary>
+    [Parameter] public bool IsSidebarOpen { get; set; } = true;
+
+    /// <summary>Raised when the user clicks the sidebar toggle button.</summary>
+    [Parameter] public EventCallback OnToggleSidebar { get; set; }
+
+    /// <summary>Gets or sets whether the host window is currently maximized.</summary>
+    [Parameter] public bool IsMaximized { get; set; } = true;
+
+    /// <summary>Raised when the user clicks maximize/restore or double-clicks the drag area.</summary>
+    [Parameter] public EventCallback OnToggleMaximize { get; set; }
+
+    /// <summary>Optional callback invoked after selecting a new workspace directory.</summary>
+    [Parameter] public EventCallback<string> OnWorkspaceChanged { get; set; }
+
+    int ActiveRulesCount => HarnessWorkspaceStore.Shared.RulesSnapshot.ActiveEnabledCount;
+
+    string AgentsBadgeText => ActiveRulesCount > 0
+        ? string.Format(Strings.AgentsMdActiveBadge, ActiveRulesCount)
+        : Strings.AgentsMdNoneBadge;
+
+    string AgentsBadgeClass => ActiveRulesCount > 0
+        ? "title-pill-btn title-agents-btn is-active"
+        : "title-pill-btn title-agents-btn";
+
+    bool IsBusy => HarnessWorkspaceStore.Shared.IsAgentBusy;
+
+    bool IsActiveSessionEphemeral => HarnessWorkspaceStore.Shared.ActiveSession?.IsEphemeral == true;
+
+    string WorkspaceFolderName
+    {
+        get
+        {
+            string fullPath = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+            if (string.IsNullOrWhiteSpace(fullPath))
+            {
+                return Strings.HeaderNoWorkspace;
+            }
+
+            string trimmed = Path.TrimEndingDirectorySeparator(fullPath);
+            string leaf = Path.GetFileName(trimmed);
+            return string.IsNullOrWhiteSpace(leaf) ? trimmed : leaf;
+        }
+    }
+
+    string WorkspaceTooltip
+    {
+        get
+        {
+            string fullPath = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+            return string.IsNullOrWhiteSpace(fullPath) ? Strings.HeaderChangeWorkspace : fullPath;
+        }
+    }
+
+    Task HandleToggleSidebar() => OnToggleSidebar.HasDelegate ? OnToggleSidebar.InvokeAsync() : Task.CompletedTask;
+
+    Task HandleToggleMaximize() => OnToggleMaximize.HasDelegate ? OnToggleMaximize.InvokeAsync() : Task.CompletedTask;
+
+    Task HandleHeaderDoubleClick() => HandleToggleMaximize();
+
+    void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+
+    void OpenToolManagerModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.ToolManager, 0);
+
+    void OpenProcessMonitorModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.ProcessMonitor, 0);
+
+    void OpenSettingsModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.Settings, 0);
+
+    void MinimizeWindow() => DesktopWindowBridge.MinimizeMainWindow();
+
+    void CloseWindow() => DesktopWindowBridge.CloseMainWindow();
+
+    async Task PickWorkspaceFolderAsync()
+    {
+        string? selected = await DesktopWindowBridge.PickFolderAsync(
+            Strings.HeaderChangeWorkspace,
+            HarnessWorkspaceStore.Shared.ActiveWorkingDirectory);
+        DesktopWindowBridge.RestoreMainWindowFocus();
+
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            return;
+        }
+
+        HarnessWorkspaceStore.Shared.SetWorkingDirectory(selected);
+        if (OnWorkspaceChanged.HasDelegate)
+        {
+            await OnWorkspaceChanged.InvokeAsync(selected);
+        }
+    }
+
+    void ToggleTheme()
+    {
+        AppTheme next = ThemeManager.Current.IsDark ? AppThemes.StudioAlabaster : AppThemes.StudioObsidian;
+        ThemeManager.Apply(next);
+        Settings.ThemeName.Value = next.Key;
+        SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
+    }
+}

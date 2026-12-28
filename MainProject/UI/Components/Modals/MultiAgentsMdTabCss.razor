@@ -1,0 +1,40 @@
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+}
+
+<style>
+    .agents-tab-root {
+        min-height: 0;
+    }
+
+    .agents-entry-layout {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px12)px;
+    }
+
+    .agents-entry-meta {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .agents-entry-name {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+    }
+
+    .agents-entry-actions {
+        flex-shrink: 0;
+    }
+
+    .agents-footer-dir {
+        max-width: @(AppMeasures.Size.Px320)px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+</style>

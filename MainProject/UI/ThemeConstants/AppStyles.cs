@@ -1,78 +1,89 @@
+using System.Globalization;
+
 namespace MyCoolHarness.MainProject.Constants.ThemeConstants
 {
-    /// <summary> Density levels for <see cref="AppStyles.BuildAcrylicStyle"/>: each maps to one of the Surface* tokens. </summary>
+    /// <summary>Density levels mapped to surface tokens in <see cref="AppStyles.BuildAcrylicStyle"/>.</summary>
     public enum AcrylicLevel
     {
-        /// <summary>Lightest frosted glass tint.</summary>
+        /// <summary>Subtle surface tone.</summary>
         Subtle,
-        /// <summary>Standard frosted glass tint.</summary>
+        /// <summary>Standard card and panel surface tone.</summary>
         Normal,
-        /// <summary>High-contrast dark frosted glass tint for dialogs and overlays.</summary>
+        /// <summary>High-contrast raised surface tone for modals and dialogs.</summary>
         Strong,
-        /// <summary>Frosted glass with a primary brand hue cast.</summary>
+        /// <summary>Primary-tinted active surface tone.</summary>
         TintPrimary,
-        /// <summary>Frosted glass with an accent hue cast.</summary>
+        /// <summary>Accent-tinted callout surface tone.</summary>
         TintAccent
     }
 
-    /// <summary> Builds reusable CSS fragments — shadows, glows, the glass/acrylic surface block and the aurora backdrop — from the active theme tokens. </summary>
+    /// <summary>Builds shared CSS declarations for shadows, glows, panel surfaces, and the main window backdrop.</summary>
     public static class AppStyles
     {
-        /// <summary>
-        /// Darkness of the full-screen modal backdrop. A dark scrim (not a white film) so the layer reads as real
-        /// glass that mixes the colors behind it, rather than a misty white wash. Kept moderate so the blurred,
-        /// saturated page colors still show through as a dim glassy backdrop that makes the dark card pop.
-        /// </summary>
-        const float BackdropScrimOpacity = 0.4f;
+        const float BackdropScrimOpacity = 0.45f;
+        const float StrongFrostDarkOpacity = 0.90f;
+        const float DarkAuroraOpacity = 0.42f;
+        const float LightAuroraOpacity = 0.24f;
+        const float OpaqueAlphaThreshold = 0.999f;
 
-        /// <summary>
-        /// Opacity of the DARK frost layer painted under the <see cref="AcrylicLevel.Strong"/> surface tint.
-        /// Modal / dialog / error-card bodies need a dark, high-contrast surface so their light text stays
-        /// readable; stacking this deep film of the theme's background colour beneath the translucent tint makes
-        /// the card read as dark glass (still translucent, never an opaque cover, never a coloured tint).
-        /// </summary>
-        const float StrongFrostDarkOpacity = 0.82f;
-
-        /// <summary> Builds a CSS shadow string (x/y offset, blur radius, color, opacity); shared by both box-shadow and text-shadow. </summary>
+        /// <summary>Formats a CSS drop or text shadow string from pixel offsets, blur radius, color, and opacity.</summary>
+        /// <param name="x">Horizontal offset in pixels.</param>
+        /// <param name="y">Vertical offset in pixels.</param>
+        /// <param name="blur">Blur radius in pixels.</param>
+        /// <param name="color">Base shadow color.</param>
+        /// <param name="opacity">Alpha multiplier between 0 and 1.</param>
+        /// <returns>CSS shadow declaration value.</returns>
         public static string GetShadow(int x, int y, int blur, Color color, float opacity)
-            => $"{x}px {y}px {blur}px rgba({(int)(color.Red * 255)}, {(int)(color.Green * 255)}, {(int)(color.Blue * 255)}, {opacity.ToString(System.Globalization.CultureInfo.InvariantCulture)})";
+            => $"{x}px {y}px {blur}px rgba({(int)(color.Red * 255)}, {(int)(color.Green * 255)}, {(int)(color.Blue * 255)}, {opacity.ToString(CultureInfo.InvariantCulture)})";
 
-        /// <summary>Subtle elevation drop shadow.</summary>
-        public static string ShadowSoft => GetShadow(0, 4, 12, Colors.Black, 0.05f);
-        /// <summary>Medium elevation drop shadow.</summary>
-        public static string ShadowMedium => GetShadow(0, 10, 25, Colors.Black, 0.15f);
-        /// <summary>Heavy elevation drop shadow for modals and floating surfaces.</summary>
-        public static string ShadowHeavy => GetShadow(0, 20, 40, Colors.Black, 0.25f);
-        /// <summary>Primary brand color glow shadow.</summary>
+        /// <summary>Subtle elevation shadow.</summary>
+        public static string ShadowSoft => GetShadow(0, 4, 12, Colors.Black, 0.14f);
+
+        /// <summary>Medium elevation shadow.</summary>
+        public static string ShadowMedium => GetShadow(0, 10, 26, Colors.Black, 0.24f);
+
+        /// <summary>Heavy elevation shadow for floating windows and modal dialogs.</summary>
+        public static string ShadowHeavy => GetShadow(0, 20, 44, Colors.Black, 0.36f);
+
+        /// <summary>Primary brand glow shadow.</summary>
         public static string ShadowPrimaryGlow => GetShadow(0, 8, 20, AppColors.Primary, 0.3f);
-        /// <summary>Error color glow shadow.</summary>
-        public static string ShadowErrorGlow => GetShadow(0, 10, 20, AppColors.Error, 0.4f);
 
-        /// <summary> Same shape as <see cref="ShadowPrimaryGlow"/> but tinted by an arbitrary color so gradient cards can glow in their own hue. </summary>
+        /// <summary>Error color glow shadow.</summary>
+        public static string ShadowErrorGlow => GetShadow(0, 10, 20, AppColors.Error, 0.35f);
+
+        /// <summary>Builds a tinted glow shadow matching <paramref name="tint"/>.</summary>
+        /// <param name="tint">Glow color.</param>
+        /// <param name="opacity">Alpha multiplier between 0 and 1.</param>
+        /// <returns>CSS box-shadow value.</returns>
         public static string GetGlow(Color tint, float opacity = 0.3f) => GetShadow(0, 8, 20, tint, opacity);
 
-        /// <summary> Black drop / text shadow — the common case, so call sites skip passing Colors.Black each time. </summary>
+        /// <summary>Builds a black shadow declaration value.</summary>
+        /// <param name="x">Horizontal offset in pixels.</param>
+        /// <param name="y">Vertical offset in pixels.</param>
+        /// <param name="blur">Blur radius in pixels.</param>
+        /// <param name="opacity">Alpha multiplier between 0 and 1.</param>
+        /// <returns>CSS shadow value.</returns>
         public static string GetShadow(int x, int y, int blur, float opacity) => GetShadow(x, y, blur, Colors.Black, opacity);
 
-        /// <summary> Translucent black darkening layer for image overlays and modal backdrops — one central "scrim" so every dimming surface stays consistent. </summary>
+        /// <summary>Formats a translucent black scrim color using rgba hex notation.</summary>
+        /// <param name="opacity">Alpha multiplier between 0 and 1.</param>
+        /// <returns>CSS color literal.</returns>
         public static string Scrim(float opacity) => Colors.Black.WithAlpha(opacity).ToRgbaHex(true);
 
-        /// <summary>
-        /// Builds the CSS for the full-screen layer that sits BEHIND a modal card: a normal backdrop blur plus a
-        /// dark scrim and boosted saturation, so the whole viewport reads as color-mixing glass (never a foggy
-        /// white haze). This is the glass over the viewport, not the card's own surface. One central definition.
-        /// </summary>
-        public static string BuildBackdropFrost(int blur = AppMeasures.Blur.Normal)
+        /// <summary>Builds the dimming backdrop CSS painted behind modal dialogs when backdrop display is enabled.</summary>
+        /// <param name="blur">Backdrop blur radius in pixels.</param>
+        /// <returns>CSS declarations for the modal backdrop scrim.</returns>
+        public static string BuildBackdropFrost(int blur = AppMeasures.Blur.Light)
             => $"background:{Scrim(BackdropScrimOpacity)};" +
-               $"backdrop-filter:blur({blur}px) saturate(160%);-webkit-backdrop-filter:blur({blur}px) saturate(160%);";
+               $"backdrop-filter:blur({blur}px);-webkit-backdrop-filter:blur({blur}px);";
 
         /// <summary>
-        /// Produces a full glass-morphism CSS declaration block: translucent background, blur, hairline
-        /// border, and dual inset highlight/shadow that fakes the top-edge light reflection of real glass.
-        /// Always prefer this over hand-rolling backdrop-filter + rgba — it stays theme-correct.
-        /// The <see cref="AcrylicLevel.Strong"/> level (modal / dialog / error surfaces) additionally
-        /// stacks a pure-white frost under the surface tint so its content reads clearly.
+        /// Builds panel surface CSS from the active theme. Opaque studio tokens emit solid backgrounds so
+        /// clickable surfaces retain alpha 255 for frameless hit testing.
         /// </summary>
+        /// <param name="level">Target surface elevation tone.</param>
+        /// <param name="blur">Blur radius applied only when the resolved surface token is translucent.</param>
+        /// <returns>CSS declaration block for background, border, and shadow.</returns>
         public static string BuildAcrylicStyle(AcrylicLevel level = AcrylicLevel.Normal, int blur = AppMeasures.Blur.Normal)
         {
             Color bg = level switch
@@ -84,9 +95,16 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
                 _ => AppColors.SurfaceNormal
             };
 
-            // For the Strong level, paint the translucent surface tint OVER a deep dark film so modal/dialog/error
-            // cards read as dark glass — readability comes from a dark, high-contrast base under the tint (still
-            // translucent). Other levels keep the single thin tint that gives them their lighter frosted look.
+            string borderAndShadow =
+                $"border:1px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)};" +
+                $"box-shadow:inset 0 1px 0 {AppColors.GlassBorderTop.ToRgbaHex(true)}," +
+                $"inset 0 -1px 0 {AppColors.GlassBorderBottom.ToRgbaHex(true)},{ShadowSoft};";
+
+            if (bg.Alpha >= OpaqueAlphaThreshold)
+            {
+                return $"background:{bg.ToRgbaHex(true)};{borderAndShadow}";
+            }
+
             string background = level == AcrylicLevel.Strong
                 ? $"linear-gradient({bg.ToRgbaHex(true)}, {bg.ToRgbaHex(true)}), " +
                   $"linear-gradient({AppColors.BackgroundDeep.WithAlpha(StrongFrostDarkOpacity).ToRgbaHex(true)}, {AppColors.BackgroundDeep.WithAlpha(StrongFrostDarkOpacity).ToRgbaHex(true)})"
@@ -94,12 +112,12 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
 
             return $"background:{background};" +
                    $"backdrop-filter:blur({blur}px) saturate(140%);-webkit-backdrop-filter:blur({blur}px) saturate(140%);" +
-                   $"border:1px solid {AppColors.GlassBorderDefault.ToRgbaHex(true)};" +
-                   $"box-shadow:inset 0 1px 0 {AppColors.GlassBorderTop.ToRgbaHex(true)}," +
-                   $"inset 0 -1px 0 {AppColors.GlassBorderBottom.ToRgbaHex(true)},{ShadowSoft};";
+                   borderAndShadow;
         }
 
-        /// <summary> The frosted bar surface shared by the top header and the bottom navigation: the central acrylic fill, rounded inner corners, and a single hairline on the edge facing the content (the other three borders are dropped because they sit on the screen edges). </summary>
+        /// <summary>Builds CSS for edge-pinned header and footer bars using the active theme surface.</summary>
+        /// <param name="pinnedToBottom">True to round top corners and keep only the top edge border; false for bottom.</param>
+        /// <returns>CSS declaration block for the bar surface.</returns>
         public static string BuildBarSurface(bool pinnedToBottom)
         {
             string innerEdge = pinnedToBottom
@@ -108,17 +126,14 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
             return BuildAcrylicStyle(AcrylicLevel.Subtle, AppMeasures.Blur.Strong) + innerEdge + "border-left:none;border-right:none;";
         }
 
-        /// <summary>
-        /// Stacks the active theme's <see cref="AuroraStop"/>s as overlapping radial gradients on top of
-        /// a vertical base gradient. Three soft blooms give backdrop-filter blur the contrast it needs
-        /// to read as real frosted glass instead of a flat color.
-        /// </summary>
+        /// <summary>Builds the opaque main-window gradient backdrop layered with subtle radial stops from the active theme.</summary>
+        /// <returns>CSS background declaration string.</returns>
         public static string BuildAuroraBackground()
         {
-            string radials = string.Join(", ", AppColors.AuroraStops.Select(static s =>
-                $"radial-gradient(ellipse {s.Size} at {s.Position}, {s.Color.WithAlpha(0.55f).ToRgbaHex(true)} 0%, transparent 70%)"));
+            float bloomOpacity = ThemeManager.Current.IsDark ? DarkAuroraOpacity : LightAuroraOpacity;
+            string radials = string.Join(", ", AppColors.AuroraStops.Select(stop =>
+                $"radial-gradient(ellipse {stop.Size} at {stop.Position}, {stop.Color.WithAlpha(bloomOpacity).ToRgbaHex(true)} 0%, transparent 70%)"));
             return $"background:{radials}, linear-gradient(180deg, {AppColors.BackgroundBase.ToRgbaHex(true)} 0%, {AppColors.BackgroundDeep.ToRgbaHex(true)} 100%);";
         }
-
     }
 }

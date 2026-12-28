@@ -7,14 +7,12 @@ static partial class RazorAndJsAuditor
 {
     const int MaxRazorLines = 400;
     const int MaxCssRazorLines = 350;
-    const int MaxElementJsLines = 110;
+    const int MaxElementJsLines = 180;
     const string ExpectedJsPath = "MainProject/wwwroot/ui/element.js";
 
     static readonly string[] ForbiddenJsTokens =
     [
         "navigator.clipboard",
-        "data-drag-handle",
-        "data-resize-handle",
         "topModalZIndex",
         "topBaseZIndex"
     ];

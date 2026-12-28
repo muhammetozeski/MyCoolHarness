@@ -204,6 +204,16 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
             public const int Px680 = 680;
             /// <summary>Height of the floating bottom navigation bar in CSS px.</summary>
             public const int BottomNavHeight = 70;
+            /// <summary>Minimum width in CSS px for resizable desktop windows and modals.</summary>
+            public const int MinWindowWidth = 320;
+            /// <summary>Minimum height in CSS px for resizable desktop windows and modals.</summary>
+            public const int MinWindowHeight = 200;
+            /// <summary>Default width in CSS px for studio modals.</summary>
+            public const int ModalDefaultWidth = 760;
+            /// <summary>Default height in CSS px for studio modals.</summary>
+            public const int ModalDefaultHeight = 560;
+            /// <summary>Edge hit-zone thickness in CSS px for 8-way window resize handles.</summary>
+            public const int ResizeHandlePx = 6;
         }
 
         /// <summary>Unitless percentage tokens; append '%' at CSS call sites.</summary>
@@ -259,6 +269,8 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
         {
             /// <summary>Default UI font stack shared across root styles and floating tooltips.</summary>
             public const string SystemStack = "\"Noto Color Emoji\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+            /// <summary>Monospace font stack used for code blocks, terminal logs, and diff output.</summary>
+            public const string MonoStack = "\"Cascadia Code\", \"JetBrains Mono\", Consolas, \"Courier New\", \"Noto Color Emoji\", monospace";
             /// <summary>10 px extra-small font size.</summary>
             public const int XSmall = 10;
             /// <summary>12 px small font size.</summary>
@@ -345,12 +357,20 @@ namespace MyCoolHarness.MainProject.Constants.ThemeConstants
             public const int Dropdown = 10;
             /// <summary>Sticky header/footer layer (50).</summary>
             public const int Sticky = 50;
-            /// <summary>General overlay layer (100).</summary>
+            /// <summary>Overlay layer below floating windows (100).</summary>
             public const int Overlay = 100;
-            /// <summary>Modal dialog layer (1000).</summary>
-            public const int Modal = 1000;
-            /// <summary>Popover and tooltip layer (1500).</summary>
-            public const int Popover = 1500;
+            /// <summary>Maximum z-index reserved for base desktop windows (899).</summary>
+            public const int BaseWindowMax = 899;
+            /// <summary>Transient popover layer sitting above base windows and below modals (950).</summary>
+            public const int PagePopover = 950;
+            /// <summary>Starting z-index for modal dialogs and modal desktop windows (1000).</summary>
+            public const int ModalBase = 1000;
+            /// <summary>Modal dialog layer alias matching <see cref="ModalBase"/> (1000).</summary>
+            public const int Modal = ModalBase;
+            /// <summary>Popover and dropdown layer above modal dialogs (1500).</summary>
+            public const int ModalPopover = 1500;
+            /// <summary>Popover and tooltip layer alias matching <see cref="ModalPopover"/> (1500).</summary>
+            public const int Popover = ModalPopover;
             /// <summary>Toast notification layer (2000).</summary>
             public const int Toast = 2000;
             /// <summary>Topmost visual effects layer (2500).</summary>

@@ -1,14 +1,165 @@
 @page "/"
 @namespace MyCoolHarness.MainProject.UI.Pages
-@using MyCoolHarness.MainProject.Localization
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.UI.Components.Composer
+@using MyCoolHarness.MainProject.UI.Components.Modals
+@using MyCoolHarness.MainProject.UI.Components.Shell
+@using MyCoolHarness.MainProject.UI.Components.Stream
 
 <WorkspaceCss />
 
-<Stack Direction="@Stack.Directions.Column" Space="@AppMeasures.Space.Medium" CustomClass="workspace-shell">
-    <CoreCard CustomClass="workspace-placeholder-card">
-        <Stack Direction="@Stack.Directions.Column" Space="@AppMeasures.Space.Small">
-            <span class="workspace-title">@Strings.AppTitle</span>
-            <span class="workspace-subtitle">@Strings.StatusReady</span>
-        </Stack>
-    </CoreCard>
-</Stack>
+<div class="workspace-root">
+    <TitleHeaderBar IsSidebarOpen="@_isSidebarOpen"
+                    OnToggleSidebar="ToggleSidebar"
+                    IsMaximized="@(HostLayout?.IsMainWindowMaximized ?? true)"
+                    OnToggleMaximize="ToggleMaximize" />
+
+    <div class="workspace-body">
+        <SessionSidebar IsOpen="@_isSidebarOpen" OnSessionActivated="HandleSessionActivatedAsync" />
+
+        <div class="workspace-main">
+            @if (!string.IsNullOrWhiteSpace(StatusBanner))
+            {
+                <div class="workspace-status-banner">
+                    <span class="workspace-status-text">@StatusBanner</span>
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="workspace-status-close"
+                                aria-label="@Strings.ButtonClose"
+                                OnClick="DismissStatusBanner">
+                        ✕
+                    </CoreButton>
+                </div>
+            }
+
+            @if (HasMessages)
+            {
+                <ChatStreamView Messages="@ActiveMessages"
+                                IsAgentBusy="@HarnessWorkspaceStore.Shared.IsAgentBusy"
+                                PendingApprovalCall="@_pendingApprovalCall"
+                                OnApproveTool="ApprovePendingOnce"
+                                OnApproveToolAlways="ApprovePendingAlways"
+                                OnDenyTool="DenyPending" />
+            }
+            else
+            {
+                <OnboardingPanel OnQuickPromptSelected="HandleQuickPromptSelectedAsync" />
+            }
+
+            <ComposerBar @ref="_composerBar" OnSendMessage="HandleSendMessageAsync" />
+        </div>
+    </div>
+
+    <WorkspaceModalsHost />
+</div>
+
+@code {
+    [CascadingParameter] public MainLayout? HostLayout { get; set; }
+
+    ComposerBar? _composerBar;
+    bool _isSidebarOpen = true;
+    ToolCallRecord? _pendingApprovalCall;
+    TaskCompletionSource<bool>? _pendingApprovalSource;
+
+    string StatusBanner => HarnessWorkspaceStore.Shared.LastStatusBanner;
+
+    IReadOnlyList<ChatMessage> ActiveMessages => HarnessWorkspaceStore.Shared.ActiveSession?.Messages ?? [];
+
+    bool HasMessages => ActiveMessages.Count > 0;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (string.IsNullOrWhiteSpace(HarnessWorkspaceStore.Shared.ActiveWorkingDirectory))
+        {
+            HarnessWorkspaceStore.Shared.Initialize();
+        }
+    }
+
+    void ToggleSidebar() => _isSidebarOpen = !_isSidebarOpen;
+
+    void ToggleMaximize() => HostLayout?.ToggleMainWindowMaximize();
+
+    void DismissStatusBanner() => HarnessWorkspaceStore.Shared.LastStatusBanner = string.Empty;
+
+    async Task HandleSessionActivatedAsync(HarnessSession session)
+    {
+        if (_composerBar is not null)
+        {
+            await _composerBar.FocusInputSafeAsync();
+        }
+    }
+
+    async Task HandleQuickPromptSelectedAsync(string prompt)
+    {
+        if (_composerBar is not null)
+        {
+            await _composerBar.SetDraftTextAsync(prompt);
+        }
+    }
+
+    async Task HandleSendMessageAsync((string Text, IReadOnlyList<AttachmentItem> Attachments) payload)
+    {
+        HarnessSession? session = HarnessWorkspaceStore.Shared.ActiveSession;
+        if (session is null)
+        {
+            HarnessWorkspaceStore.Shared.LastStatusBanner = Strings.ComposerNoActiveSession;
+            return;
+        }
+
+        await AgentLoopService.Shared.SendUserMessageAsync(
+            session,
+            payload.Text,
+            payload.Attachments,
+            RequestToolApprovalAsync);
+    }
+
+    Task<bool> RequestToolApprovalAsync(ToolCallRecord call)
+    {
+        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingApprovalCall = call;
+        _pendingApprovalSource = tcs;
+        call.Status = ToolExecutionStatus.PendingApproval;
+        _ = InvokeAsync(StateHasChanged);
+        return tcs.Task;
+    }
+
+    void ApprovePendingOnce(ToolCallRecord call) => ResolveApproval(call, approved: true, rememberAlways: false);
+
+    void ApprovePendingAlways(ToolCallRecord call) => ResolveApproval(call, approved: true, rememberAlways: true);
+
+    void DenyPending(ToolCallRecord call) => ResolveApproval(call, approved: false, rememberAlways: false);
+
+    void ResolveApproval(ToolCallRecord call, bool approved, bool rememberAlways)
+    {
+        if (rememberAlways && !string.IsNullOrWhiteSpace(call.ToolName))
+        {
+            HashSet<string> confirmTools = new(
+                (Settings.ConfirmToolNames.Value ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                StringComparer.OrdinalIgnoreCase);
+            if (confirmTools.Remove(call.ToolName))
+            {
+                Settings.ConfirmToolNames.Value = string.Join('|', confirmTools);
+                SettingsManager.SaveSettings(AppPaths.ConfigFilePath);
+            }
+        }
+
+        TaskCompletionSource<bool>? source = _pendingApprovalSource;
+        _pendingApprovalCall = null;
+        _pendingApprovalSource = null;
+        source?.TrySetResult(approved);
+        StateHasChanged();
+    }
+
+    public override void Dispose()
+    {
+        if (_pendingApprovalSource is { } source)
+        {
+            _pendingApprovalSource = null;
+            _pendingApprovalCall = null;
+            source.TrySetResult(false);
+        }
+
+        base.Dispose();
+    }
+}

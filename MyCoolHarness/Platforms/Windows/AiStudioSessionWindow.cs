@@ -1,4 +1,5 @@
 #if WINDOWS
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -72,6 +73,11 @@ internal static class AiStudioSessionWindow
     const int VisibleHeight = 860;
     const int VisibleX = 120;
     const int VisibleY = 80;
+    const int CoreInitRetryCount = 1;
+    const int CoreInitAttemptTimeoutSeconds = 20;
+    const int CoreInitTotalTimeoutSeconds = 45;
+    const int CloseTimeoutSeconds = 5;
+    const int NavigationAuthCheckTimeoutSeconds = 10;
     const string DefaultAiStudioUrl = "https://aistudio.google.com/prompts/new_chat";
 
     const WINDOW_EX_STYLE StealthExStyleFlags =
@@ -80,7 +86,7 @@ internal static class AiStudioSessionWindow
         WINDOW_EX_STYLE.WS_EX_TRANSPARENT |
         WINDOW_EX_STYLE.WS_EX_LAYERED;
 
-    /// <summary>Creates a lazy WinUI 3 window and initializes its WebView2 against the shared environment on the UI dispatcher.</summary>
+    /// <summary>Creates a lazy WinUI 3 window and initializes its WebView2 against the shared environment.</summary>
     /// <param name="sessionId">Harness session identifier.</param>
     /// <param name="initialUrl">Optional AI Studio prompt URL to open.</param>
     /// <param name="inPrivate">Whether to isolate cookies and storage in InPrivate mode.</param>
@@ -89,162 +95,161 @@ internal static class AiStudioSessionWindow
     /// <param name="onClosed">Callback invoked when the window closes.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The initialized <see cref="SessionWindowEntry"/>.</returns>
-    public static Task<SessionWindowEntry> CreateAndInitializeAsync(
+    public static async Task<SessionWindowEntry> CreateAndInitializeAsync(
         string sessionId,
         string? initialUrl,
         bool inPrivate,
         CoreWebView2Environment sharedEnvironment,
         DispatcherQueue uiQueue,
         Action<SessionWindowEntry> onClosed,
-        CancellationToken ct) =>
-        RunOnDispatcherAsync(uiQueue, async () =>
+        CancellationToken ct)
+    {
+        BrowserIdentityProfile profile = BrowserIdentityCatalog.GetById(Settings.AiStudioBrowserIdentity.Value);
+        string targetUrl = ResolveTargetUrl(initialUrl);
+        SessionWindowEntry entry = await RunOnDispatcherAsync(uiQueue, () =>
+            Task.FromResult(CreateWindowEntryOnUiThread(sessionId, inPrivate, profile, targetUrl, uiQueue, onClosed)), ct).WaitAsync(ct);
+
+        try
         {
-            BrowserIdentityProfile profile = BrowserIdentityCatalog.GetById(Settings.AiStudioBrowserIdentity.Value);
-            string targetUrl = ResolveTargetUrl(initialUrl);
-            string shortId = sessionId.Length > 8 ? sessionId[..8] : sessionId;
+            await Resilience.ExecuteResilientlyAsync(
+                token => RunOnDispatcherAsync(uiQueue, async () =>
+                {
+                    WebView2 webView = entry.WebView ?? throw new InvalidOperationException("AI Studio WebView2 control is unavailable.");
+                    CoreWebView2ControllerOptions controllerOptions = sharedEnvironment.CreateCoreWebView2ControllerOptions();
+                    if (inPrivate) controllerOptions.IsInPrivateModeEnabled = true;
+                    await webView.EnsureCoreWebView2Async(sharedEnvironment, controllerOptions).AsTask().WaitAsync(token);
+                    return true;
+                }, token).WaitAsync(token),
+                static ex => ex is COMException or TimeoutException,
+                cancellationToken: ct,
+                retryCount: CoreInitRetryCount,
+                attemptTimeout: TimeSpan.FromSeconds(CoreInitAttemptTimeoutSeconds),
+                totalTimeout: TimeSpan.FromSeconds(CoreInitTotalTimeoutSeconds)).WaitAsync(ct);
 
-            WebView2 webView = new()
-            {
-                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
-                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
-            };
-            Microsoft.UI.Xaml.Window window = new()
-            {
-                Title = $"{AppConstants.ApplicationName} - AI Studio ({shortId})",
-                Content = webView
-            };
-
-            HWND hwnd = new(WindowNative.GetWindowHandle(window));
-            SessionWindowEntry entry = new()
-            {
-                SessionId = sessionId,
-                InPrivate = inPrivate,
-                HostDispatcherQueue = uiQueue,
-                Window = window,
-                WebView = webView,
-                WindowHandle = hwnd,
-                CurrentUrl = targetUrl,
-                BrowserIdentityId = profile.Id
-            };
-
-            WindowId windowId = Win32Interop.GetWindowIdFromWindow((nint)hwnd);
-            AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
-            appWindow.Resize(new SizeInt32(StealthWidth, StealthHeight));
-
-            // Hide off-screen with SW_SHOWNOACTIVATE before initializing so virtual-scroll stays active and nothing flashes.
-            ApplyStealthHidden(entry);
-
-            window.Closed += (_, _) =>
-            {
-                entry.IsClosed = true;
-                entry.HasCoreWebView = false;
-                onClosed(entry);
-            };
-
-            CoreWebView2ControllerOptions controllerOptions = sharedEnvironment.CreateCoreWebView2ControllerOptions();
-            if (inPrivate)
-            {
-                controllerOptions.IsInPrivateModeEnabled = true;
-            }
-
-            await webView.EnsureCoreWebView2Async(sharedEnvironment, controllerOptions).AsTask().WaitAsync(ct);
-            CoreWebView2? core = webView.CoreWebView2;
-            if (core is null)
-            {
-                throw new InvalidOperationException("CoreWebView2 did not initialize for AI Studio session window.");
-            }
-
-            entry.HasCoreWebView = true;
-            WireCoreWebViewEvents(entry, core);
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = true;
-
-            string overrideJson = BrowserIdentityCatalog.BuildCdpOverrideJson(profile);
-            await core.CallDevToolsProtocolMethodAsync("Emulation.setUserAgentOverride", overrideJson).AsTask().WaitAsync(ct);
-            core.Navigate(targetUrl);
-
-            if (Settings.AiStudioShowWindowByDefault.Value)
-            {
-                ApplyVisible(entry);
-            }
-
+            await RunOnDispatcherAsync(uiQueue, () => ConfigureInitializedCoreAsync(entry, profile, targetUrl, ct), ct).WaitAsync(ct);
             Log($"[AiStudioSessionWindow] Created session '{sessionId}' (inPrivate={inPrivate}, identity={profile.Id}, url='{targetUrl}').", isRun: IsLogEnabled);
             return entry;
-        }, ct);
+        }
+        catch
+        {
+            entry.IsClosed = true;
+            entry.HasCoreWebView = false;
+            await CloseEntryAsync(entry).WaitAsync(TimeSpan.FromSeconds(CloseTimeoutSeconds));
+            throw;
+        }
+    }
 
     /// <summary>Keeps the window at 1440x960 off-screen at alpha 0 via <c>SW_SHOWNOACTIVATE</c> instead of <c>SW_HIDE</c>.</summary>
     /// <param name="entry">Target session window entry.</param>
-    public static void ApplyStealthHidden(SessionWindowEntry entry)
+    /// <returns>True when all required Win32 stealth style, opacity, and position calls succeeded.</returns>
+    public static bool ApplyStealthHidden(SessionWindowEntry entry)
     {
-        if (entry.IsClosed || entry.WindowHandle.IsNull)
+        if (entry.IsClosed || entry.WindowHandle.IsNull) return false;
+        if (!TryGetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, entry.SessionId, "ApplyStealthHidden", out nint exStyle)) return false;
+        if (!TrySetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle | (nint)StealthExStyleFlags, entry.SessionId, "ApplyStealthHidden")) return false;
+        if (!PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA))
         {
-            return;
+            Log($"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
         }
 
-        nint exStyle = PInvoke.GetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-        PInvoke.SetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle | (nint)StealthExStyleFlags);
-        PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
-        PInvoke.SetWindowPos(
-            entry.WindowHandle,
-            HWND.Null,
-            StealthX,
-            StealthY,
-            StealthWidth,
-            StealthHeight,
-            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
-        PInvoke.ShowWindow(entry.WindowHandle, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+        if (!PInvoke.SetWindowPos(entry.WindowHandle, HWND.Null, StealthX, StealthY, StealthWidth, StealthHeight,
+            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED))
+        {
+            Log($"[AiStudioSessionWindow] SetWindowPos failed during stealth hide for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
+        }
+
+        // ShowWindow returns prior visibility rather than an error status.
+        _ = PInvoke.ShowWindow(entry.WindowHandle, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
         entry.IsVisible = false;
+        return true;
     }
 
-    /// <summary>Restores the session window onto the visible desktop with full opacity and brings it to the foreground.</summary>
+    /// <summary>Restores the session window onto the visible desktop with full opacity and attempts foreground activation.</summary>
     /// <param name="entry">Target session window entry.</param>
-    public static void ApplyVisible(SessionWindowEntry entry)
+    /// <returns>True when opacity, extended style, and window positioning succeeded.</returns>
+    public static bool ApplyVisible(SessionWindowEntry entry)
     {
-        if (entry.IsClosed || entry.WindowHandle.IsNull)
+        if (entry.IsClosed || entry.WindowHandle.IsNull) return false;
+        if (!PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA))
         {
-            return;
+            Log($"[AiStudioSessionWindow] SetLayeredWindowAttributes failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
         }
 
-        PInvoke.SetLayeredWindowAttributes(entry.WindowHandle, new COLORREF(0), 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
-        nint exStyle = PInvoke.GetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-        PInvoke.SetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~(nint)StealthExStyleFlags);
-        PInvoke.SetWindowPos(
-            entry.WindowHandle,
-            HWND.Null,
-            VisibleX,
-            VisibleY,
-            VisibleWidth,
-            VisibleHeight,
-            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW);
-        PInvoke.ShowWindow(entry.WindowHandle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
-        PInvoke.SetForegroundWindow(entry.WindowHandle);
+        if (!TryGetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, entry.SessionId, "ApplyVisible", out nint exStyle)) return false;
+        if (!TrySetWindowLongPtr(entry.WindowHandle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~(nint)StealthExStyleFlags, entry.SessionId, "ApplyVisible")) return false;
+        if (!PInvoke.SetWindowPos(entry.WindowHandle, HWND.Null, VisibleX, VisibleY, VisibleWidth, VisibleHeight,
+            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW))
+        {
+            Log($"[AiStudioSessionWindow] SetWindowPos failed during show for '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
+        }
+
+        // ShowWindow returns prior visibility rather than an error status.
+        _ = PInvoke.ShowWindow(entry.WindowHandle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+        if (!PInvoke.SetForegroundWindow(entry.WindowHandle))
+        {
+            Log($"[AiStudioSessionWindow] SetForegroundWindow did not activate '{entry.SessionId}' (Win32 error {Marshal.GetLastWin32Error()}).", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+
         entry.IsVisible = true;
+        return true;
     }
 
-    /// <summary>Navigates an initialized session window to a validated HTTP or HTTPS URL on its UI dispatcher.</summary>
+    /// <summary>Navigates an initialized session window to a validated HTTP/HTTPS URL and waits for <c>NavigationCompleted</c>.</summary>
     /// <param name="entry">Target session window entry.</param>
     /// <param name="url">Target URL.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Task completing once navigation starts.</returns>
+    /// <returns>Task completing when navigation finishes successfully.</returns>
     public static Task NavigateAsync(SessionWindowEntry entry, string url, CancellationToken ct)
     {
         if (!entry.HasCoreWebView || entry.IsClosed || entry.HostDispatcherQueue is null)
         {
-            return Task.CompletedTask;
+            throw new InvalidOperationException("AI Studio session window is not initialized or is closed.");
         }
 
+        DispatcherQueue queue = entry.HostDispatcherQueue;
         string validatedUrl = ResolveTargetUrl(url);
-        return RunOnDispatcherAsync(entry.HostDispatcherQueue, () =>
+        return RunOnDispatcherAsync(queue, async () =>
         {
-            CoreWebView2? core = entry.WebView?.CoreWebView2;
-            if (core is not null)
+            CoreWebView2 core = entry.WebView?.CoreWebView2
+                ?? throw new InvalidOperationException("AI Studio session CoreWebView2 instance is unavailable.");
+            TaskCompletionSource<(bool IsSuccess, CoreWebView2WebErrorStatus Status)> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ulong? navigationId = null;
+            void OnStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args) { navigationId ??= args.NavigationId; }
+            void OnCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+            {
+                if (navigationId is null || args.NavigationId == navigationId.Value) completion.TrySetResult((args.IsSuccess, args.WebErrorStatus));
+            }
+            void OnClosed(object sender, WindowEventArgs args) =>
+                completion.TrySetException(new InvalidOperationException("AI Studio session window closed during navigation."));
+
+            Microsoft.UI.Xaml.Window? window = entry.Window;
+            core.NavigationStarting += OnStarting;
+            core.NavigationCompleted += OnCompleted;
+            if (window is not null) window.Closed += OnClosed;
+            try
             {
                 core.Navigate(validatedUrl);
-                entry.CurrentUrl = validatedUrl;
+                (bool isSuccess, CoreWebView2WebErrorStatus status) = await completion.Task.WaitAsync(ct);
+                entry.CurrentUrl = string.IsNullOrWhiteSpace(core.Source) ? validatedUrl : core.Source;
+                if (!isSuccess) throw new InvalidOperationException($"Navigation to '{validatedUrl}' failed: {status}.");
+                return true;
             }
-
-            return Task.FromResult(true);
-        }, ct);
+            finally
+            {
+                void Detach()
+                {
+                    core.NavigationStarting -= OnStarting;
+                    core.NavigationCompleted -= OnCompleted;
+                    if (window is not null) window.Closed -= OnClosed;
+                }
+                if (queue.HasThreadAccess) Detach();
+                else _ = queue.TryEnqueue(Detach);
+            }
+        }, ct).WaitAsync(ct);
     }
 
     /// <summary>Invokes a Chrome DevTools Protocol method against the session window's <c>CoreWebView2</c> on its UI dispatcher.</summary>
@@ -262,50 +267,37 @@ internal static class AiStudioSessionWindow
 
         return RunOnDispatcherAsync(entry.HostDispatcherQueue, async () =>
         {
-            CoreWebView2? core = entry.WebView?.CoreWebView2
+            CoreWebView2 core = entry.WebView?.CoreWebView2
                 ?? throw new InvalidOperationException("AI Studio session CoreWebView2 instance is unavailable.");
             return await core.CallDevToolsProtocolMethodAsync(methodName, parametersJson).AsTask().WaitAsync(ct);
-        }, ct);
+        }, ct).WaitAsync(ct);
     }
 
-    /// <summary>Evaluates JavaScript through CDP <c>Runtime.evaluate</c> with promise awaiting and user-gesture semantics enabled.</summary>
+    /// <summary>Evaluates JavaScript through CDP <c>Runtime.evaluate</c>, throwing on CDP errors or JavaScript exceptions.</summary>
     /// <param name="entry">Target session window entry.</param>
     /// <param name="jsExpression">JavaScript expression to evaluate.</param>
     /// <param name="awaitPromise">Whether to await a returned promise.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Decoded string value or JSON text, or null on undefined/null/exception.</returns>
+    /// <returns>Decoded string value or JSON text, or null when JavaScript evaluates to undefined/null.</returns>
     public static async Task<string?> EvaluateCdpRuntimeAsync(
         SessionWindowEntry entry,
         string jsExpression,
         bool awaitPromise,
         CancellationToken ct)
     {
-        string parametersJson = JsonSerializer.Serialize(new
-        {
-            expression = jsExpression,
-            awaitPromise,
-            returnByValue = true,
-            userGesture = true
-        });
-        string responseJson = await CallCdpAsync(entry, "Runtime.evaluate", parametersJson, ct);
+        string parametersJson = JsonSerializer.Serialize(new { expression = jsExpression, awaitPromise, returnByValue = true, userGesture = true });
+        string responseJson = await CallCdpAsync(entry, "Runtime.evaluate", parametersJson, ct).WaitAsync(ct);
+        AiStudioCdpUploader.ThrowIfCdpError(responseJson, "Runtime.evaluate");
+
         using JsonDocument doc = JsonDocument.Parse(responseJson);
         JsonElement root = doc.RootElement;
-
-        if (root.TryGetProperty("exceptionDetails", out JsonElement exceptionDetails))
+        if (AiStudioCdpUploader.TryGetCdpExceptionDetails(root, out string? exceptionText))
         {
-            string exceptionText = exceptionDetails.TryGetProperty("text", out JsonElement textProp)
-                ? textProp.GetString() ?? "JavaScript exception"
-                : "JavaScript exception";
             Log($"[AiStudioSessionWindow] CDP Runtime.evaluate exception on '{entry.SessionId}': {exceptionText}", LogLevel.Warning, isRun: IsLogEnabled);
-            return null;
+            throw new InvalidOperationException($"CDP Runtime.evaluate exception on '{entry.SessionId}': {exceptionText}");
         }
 
-        if (!root.TryGetProperty("result", out JsonElement result) ||
-            !result.TryGetProperty("value", out JsonElement value))
-        {
-            return null;
-        }
-
+        if (!root.TryGetProperty("result", out JsonElement result) || !result.TryGetProperty("value", out JsonElement value)) return null;
         return value.ValueKind switch
         {
             JsonValueKind.String => value.GetString(),
@@ -314,30 +306,23 @@ internal static class AiStudioSessionWindow
         };
     }
 
-    /// <summary>Closes the native window synchronously when called on its UI dispatcher, or via queued dispatch otherwise.</summary>
+    /// <summary>Closes the native window on its UI dispatcher with a bounded timeout and logged close errors.</summary>
     /// <param name="entry">Target session window entry.</param>
-    /// <returns>Task completing once close has been issued.</returns>
-    public static Task CloseEntryAsync(SessionWindowEntry entry)
+    /// <returns>Task completing once close has been executed or timed out.</returns>
+    public static async Task CloseEntryAsync(SessionWindowEntry entry)
     {
         entry.IsClosed = true;
         entry.HasCoreWebView = false;
         DispatcherQueue? queue = entry.HostDispatcherQueue;
-        if (queue is null || entry.Window is null)
-        {
-            return Task.CompletedTask;
-        }
+        if (queue is null || entry.Window is null) return;
+        if (queue.HasThreadAccess) { TryCloseWindow(entry.Window, entry.SessionId); return; }
 
-        if (queue.HasThreadAccess)
+        using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(CloseTimeoutSeconds));
+        await RunOnDispatcherAsync(queue, () =>
         {
-            try { entry.Window.Close(); } catch { }
-            return Task.CompletedTask;
-        }
-
-        return RunOnDispatcherAsync(queue, () =>
-        {
-            try { entry.Window?.Close(); } catch { }
+            TryCloseWindow(entry.Window, entry.SessionId);
             return Task.FromResult(true);
-        });
+        }, timeoutCts.Token).WaitAsync(timeoutCts.Token);
     }
 
     /// <summary>Runs an asynchronous delegate on the supplied WinUI <see cref="DispatcherQueue"/> with cancellation enforcement.</summary>
@@ -348,33 +333,21 @@ internal static class AiStudioSessionWindow
     /// <returns>Result produced by <paramref name="action"/>.</returns>
     public static Task<T> RunOnDispatcherAsync<T>(DispatcherQueue queue, Func<Task<T>> action, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested)
-        {
-            return Task.FromCanceled<T>(ct);
-        }
-
-        if (queue.HasThreadAccess)
-        {
-            return ct.CanBeCanceled ? action().WaitAsync(ct) : action();
-        }
+        if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
+        if (queue.HasThreadAccess) return ct.CanBeCanceled ? action().WaitAsync(ct) : action();
 
         TaskCompletionSource<T> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool enqueued = queue.TryEnqueue(async () =>
         {
-            if (ct.IsCancellationRequested)
-            {
-                tcs.TrySetCanceled(ct);
-                return;
-            }
-
+            if (ct.IsCancellationRequested) { tcs.TrySetCanceled(ct); return; }
             try
             {
-                T result = await action();
+                T result = ct.CanBeCanceled ? await action().WaitAsync(ct) : await action();
                 tcs.TrySetResult(result);
             }
             catch (OperationCanceledException oce)
             {
-                tcs.TrySetCanceled(oce.CancellationToken);
+                tcs.TrySetCanceled(oce.CancellationToken.CanBeCanceled ? oce.CancellationToken : ct);
             }
             catch (Exception ex)
             {
@@ -382,73 +355,168 @@ internal static class AiStudioSessionWindow
             }
         });
 
-        if (!enqueued)
-        {
-            tcs.TrySetException(new InvalidOperationException("Failed to enqueue work onto the WinUI dispatcher queue."));
-        }
-
+        if (!enqueued) tcs.TrySetException(new InvalidOperationException("Failed to enqueue work onto the WinUI dispatcher queue."));
         return ct.CanBeCanceled ? tcs.Task.WaitAsync(ct) : tcs.Task;
     }
 
     /// <summary>Validates an AI Studio startup URL and falls back to <c>new_chat</c> when blank or invalid.</summary>
     /// <param name="candidateUrl">Candidate URL string.</param>
     /// <returns>Validated HTTP/HTTPS URL string.</returns>
-    public static string ResolveTargetUrl(string? candidateUrl)
+    public static string ResolveTargetUrl(string? candidateUrl) =>
+        !string.IsNullOrWhiteSpace(candidateUrl) &&
+        Uri.TryCreate(candidateUrl.Trim(), UriKind.Absolute, out Uri? uri) &&
+        (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+         uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            ? uri.AbsoluteUri
+            : DefaultAiStudioUrl;
+
+    static SessionWindowEntry CreateWindowEntryOnUiThread(
+        string sessionId,
+        bool inPrivate,
+        BrowserIdentityProfile profile,
+        string targetUrl,
+        DispatcherQueue uiQueue,
+        Action<SessionWindowEntry> onClosed)
     {
-        if (!string.IsNullOrWhiteSpace(candidateUrl) &&
-            Uri.TryCreate(candidateUrl.Trim(), UriKind.Absolute, out Uri? uri) &&
-            (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-             uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        string shortId = sessionId.Length > 8 ? sessionId[..8] : sessionId;
+        WebView2 webView = new()
         {
-            return uri.AbsoluteUri;
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
+        };
+        Microsoft.UI.Xaml.Window window = new()
+        {
+            Title = $"{AppConstants.ApplicationName} - AI Studio ({shortId})",
+            Content = webView
+        };
+
+        HWND hwnd = new(WindowNative.GetWindowHandle(window));
+        SessionWindowEntry entry = new()
+        {
+            SessionId = sessionId,
+            InPrivate = inPrivate,
+            HostDispatcherQueue = uiQueue,
+            Window = window,
+            WebView = webView,
+            WindowHandle = hwnd,
+            CurrentUrl = targetUrl,
+            BrowserIdentityId = profile.Id
+        };
+
+        AppWindow? appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow((nint)hwnd));
+        if (appWindow is null)
+        {
+            TryCloseWindow(window, sessionId);
+            throw new InvalidOperationException($"AppWindow could not be retrieved for AI Studio session '{sessionId}'.");
         }
 
-        return DefaultAiStudioUrl;
+        appWindow.Resize(new SizeInt32(StealthWidth, StealthHeight));
+        if (!ApplyStealthHidden(entry))
+        {
+            TryCloseWindow(window, sessionId);
+            throw new InvalidOperationException($"Failed to apply initial stealth window state for AI Studio session '{sessionId}'.");
+        }
+
+        window.Closed += (_, _) => { entry.IsClosed = true; entry.HasCoreWebView = false; onClosed(entry); };
+        return entry;
+    }
+
+    static async Task<bool> ConfigureInitializedCoreAsync(SessionWindowEntry entry, BrowserIdentityProfile profile, string targetUrl, CancellationToken ct)
+    {
+        CoreWebView2 core = entry.WebView?.CoreWebView2
+            ?? throw new InvalidOperationException("CoreWebView2 did not initialize for AI Studio session window.");
+        entry.HasCoreWebView = true;
+        WireCoreWebViewEvents(entry, core);
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = true;
+
+        string overrideJson = BrowserIdentityCatalog.BuildCdpOverrideJson(profile);
+        string overrideResponse = await core.CallDevToolsProtocolMethodAsync("Emulation.setUserAgentOverride", overrideJson).AsTask().WaitAsync(ct);
+        AiStudioCdpUploader.ThrowIfCdpError(overrideResponse, "Emulation.setUserAgentOverride");
+        core.Navigate(targetUrl);
+        if (Settings.AiStudioShowWindowByDefault.Value) _ = ApplyVisible(entry);
+        return true;
+    }
+
+    static bool TryGetWindowLongPtr(HWND hwnd, WINDOW_LONG_PTR_INDEX index, string sessionId, string context, out nint value)
+    {
+        Marshal.SetLastPInvokeError(0);
+        value = PInvoke.GetWindowLongPtr(hwnd, index);
+        int error = Marshal.GetLastWin32Error();
+        if (value == 0 && error != 0)
+        {
+            Log($"[AiStudioSessionWindow] GetWindowLongPtr failed during {context} for '{sessionId}' (Win32 error {error}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
+        }
+
+        return true;
+    }
+
+    static bool TrySetWindowLongPtr(HWND hwnd, WINDOW_LONG_PTR_INDEX index, nint value, string sessionId, string context)
+    {
+        Marshal.SetLastPInvokeError(0);
+        nint previous = PInvoke.SetWindowLongPtr(hwnd, index, value);
+        int error = Marshal.GetLastWin32Error();
+        if (previous == 0 && error != 0)
+        {
+            Log($"[AiStudioSessionWindow] SetWindowLongPtr failed during {context} for '{sessionId}' (Win32 error {error}).", LogLevel.Warning, isRun: IsLogEnabled);
+            return false;
+        }
+
+        return true;
+    }
+
+    static void TryCloseWindow(Microsoft.UI.Xaml.Window? window, string sessionId)
+    {
+        if (window is null) return;
+        try { window.Close(); }
+        catch (Exception ex) { Log($"[AiStudioSessionWindow] Failed closing window for '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); }
     }
 
     static void WireCoreWebViewEvents(SessionWindowEntry entry, CoreWebView2 core)
     {
         core.SourceChanged += (_, _) => HandleUrlUpdated(entry, core.Source);
         core.HistoryChanged += (_, _) => HandleUrlUpdated(entry, core.Source);
-        core.NavigationCompleted += (_, args) =>
+        core.NavigationCompleted += (sender, args) =>
         {
             HandleUrlUpdated(entry, core.Source);
-            bool authenticated = IsLikelyAuthenticatedUrl(entry.CurrentUrl);
-            string detail = args.IsSuccess ? "Navigation completed." : $"Navigation error: {args.WebErrorStatus}.";
-            AiStudioBrowserBridge.RaiseStatusChanged(
-                new AiStudioBridgeStatus(true, authenticated, entry.CurrentUrl, entry.IsVisible, entry.BrowserIdentityId, detail));
+            if (!args.IsSuccess)
+            {
+                AiStudioBrowserBridge.RaiseStatusChanged(
+                    new AiStudioBridgeStatus(true, false, entry.CurrentUrl, entry.IsVisible, entry.BrowserIdentityId, $"Navigation error: {args.WebErrorStatus}."));
+                return;
+            }
+
+            _ = RefreshAuthStatusAfterNavigationAsync(entry);
         };
+    }
+
+    static async Task RefreshAuthStatusAfterNavigationAsync(SessionWindowEntry entry)
+    {
+        try
+        {
+            using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(NavigationAuthCheckTimeoutSeconds));
+            _ = await AiStudioWebViewHost.GetStatusAsync(entry.SessionId, timeoutCts.Token).WaitAsync(timeoutCts.Token);
+        }
+        catch (Exception ex)
+        {
+            Log($"[AiStudioSessionWindow] Post-navigation DOM auth check failed for '{entry.SessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
     }
 
     static void HandleUrlUpdated(SessionWindowEntry entry, string? rawUrl)
     {
-        if (string.IsNullOrWhiteSpace(rawUrl))
-        {
-            return;
-        }
-
+        if (string.IsNullOrWhiteSpace(rawUrl)) return;
         entry.CurrentUrl = rawUrl;
-        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out Uri? uri))
-        {
-            return;
-        }
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out Uri? uri)) return;
 
-        bool isAiStudioPromptUrl =
-            uri.Host.Equals("aistudio.google.com", StringComparison.OrdinalIgnoreCase) &&
+        bool isAiStudioPromptUrl = uri.Host.Equals("aistudio.google.com", StringComparison.OrdinalIgnoreCase) &&
             uri.AbsolutePath.StartsWith("/prompts/", StringComparison.OrdinalIgnoreCase);
-        if (!isAiStudioPromptUrl || string.Equals(entry.LastBroadcastPromptUrl, rawUrl, StringComparison.Ordinal))
-        {
-            return;
-        }
+        if (!isAiStudioPromptUrl || string.Equals(entry.LastBroadcastPromptUrl, rawUrl, StringComparison.Ordinal)) return;
 
         entry.LastBroadcastPromptUrl = rawUrl;
         AiStudioBrowserBridge.RaiseSessionPromptUrlChanged(entry.SessionId, rawUrl);
         Log($"[AiStudioSessionWindow] Session '{entry.SessionId}' prompt URL changed: '{rawUrl}'.", isRun: IsLogEnabled);
     }
-
-    static bool IsLikelyAuthenticatedUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) &&
-        uri.Host.Equals("aistudio.google.com", StringComparison.OrdinalIgnoreCase) &&
-        uri.AbsolutePath.StartsWith("/prompts/", StringComparison.OrdinalIgnoreCase);
 }
 #endif

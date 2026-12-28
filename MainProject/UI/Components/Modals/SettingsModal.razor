@@ -1,0 +1,102 @@
+@inherits HarnessComponentBase
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.SettingsTitle"
+           Icon="⚙"
+           InitialWidth="940"
+           InitialHeight="680"
+           MinWidth="560"
+           MinHeight="420"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <SettingsModalCss />
+        <div class="hm-shell settings-modal-shell">
+            <div class="hm-tabbar" role="tablist">
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(0)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 0 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(0))">
+                    @Strings.TabSettingsProviders
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(1)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 1 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(1))">
+                    @Strings.TabSettingsLocalGguf
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(2)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 2 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(2))">
+                    @Strings.TabSettingsPrivacyVault
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(3)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 3 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(3))">
+                    @Strings.TabSettingsAppearanceWindow
+                </CoreButton>
+            </div>
+
+            <div class="settings-modal-panel">
+                @switch (ActiveTab)
+                {
+                    case 1:
+                        <LocalGgufSettingsTab />
+                        break;
+                    case 2:
+                        <PrivacyAndVaultTab />
+                        break;
+                    case 3:
+                        <AppearanceAndWindowTab />
+                        break;
+                    default:
+                        <ProvidersSettingsTab />
+                        break;
+                }
+            </div>
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    const int MaxTabIndex = 3;
+
+    /// <summary>Controls whether the settings modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal via backdrop, Escape, or the header button.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    int ActiveTab => Math.Clamp(WorkspaceModalState.Shared.ActiveModalSubTab, 0, MaxTabIndex);
+
+    string TabClass(int index) => ActiveTab == index ? "hm-tab-btn is-active" : "hm-tab-btn";
+
+    static void SelectTab(int index) =>
+        WorkspaceModalState.Shared.Open(WorkspaceModalKind.Settings, Math.Clamp(index, 0, MaxTabIndex));
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+}

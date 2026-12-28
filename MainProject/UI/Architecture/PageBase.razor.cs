@@ -10,7 +10,7 @@ namespace MyCoolHarness.MainProject.UI.Layout.Architecture
         [CascadingParameter] public MyCoolHarness.MainProject.Constants.ThemeConstants.AppTheme? ActiveTheme { get; set; }
 
         /// <summary>Injected Blazor navigation manager.</summary>
-        [Inject] public NavigationManager NavManager { get; set; } = default!;
+        [Inject] public NavigationManager? NavManager { get; set; }
 
         /// <summary>Gets whether navigation away from this page instance has occurred.</summary>
         public bool HasNavigatedAway { get; private set; }
@@ -24,19 +24,22 @@ namespace MyCoolHarness.MainProject.UI.Layout.Architecture
         /// <inheritdoc />
         protected override void OnInitialized()
         {
-            NavManager.LocationChanged += OnLocationChanged;
+            if (NavManager is not null) NavManager.LocationChanged += OnLocationChanged;
         }
 
         /// <summary>Records navigation away without leaving an anonymous event subscription behind.</summary>
         void OnLocationChanged(object? sender, LocationChangedEventArgs args) => HasNavigatedAway = true;
 
         /// <summary>Releases navigation ownership when a page instance is retired.</summary>
-        public virtual void Dispose() => NavManager.LocationChanged -= OnLocationChanged;
+        public virtual void Dispose()
+        {
+            if (NavManager is not null) NavManager.LocationChanged -= OnLocationChanged;
+        }
 
         /// <summary>Forces a clean reload back to the root route after an unhandled page error.</summary>
         protected void RecoverFromError()
         {
-            NavManager.NavigateTo("/", true);
+            NavManager?.NavigateTo("/", true);
         }
     }
 }
