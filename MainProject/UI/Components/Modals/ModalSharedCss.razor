@@ -68,7 +68,11 @@
         flex: 1;
         min-height: 0;
         overflow-y: auto;
-        padding-right: @(AppMeasures.Space.Px4)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px 0;
+    }
+
+    .hm-scroll > * {
+        flex-shrink: 0;
     }
 
     .hm-row {
@@ -102,6 +106,19 @@
     .hm-field .core-input-standalone,
     .hm-field .core-select {
         width: 100%;
+    }
+
+    .hm-field .core-select {
+        min-height: @(AppMeasures.Size.Px36)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px10)px;
+    }
+
+    .hm-shell .@(CoreButtonClasses.Standard) {
+        min-height: @(AppMeasures.Size.Px36)px;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px14)px;
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        border-radius: @(AppMeasures.Radius.Small)px;
     }
 
     .hm-label {

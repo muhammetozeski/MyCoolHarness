@@ -18,11 +18,13 @@ Geçici oturum (`IsEphemeral`) açıkken oturum verileri diske yazılmadan yaln�
 - **`UserPassword` (`MCH1:AESGCM:`):** Taşınabilir AES-256-GCM şifreleme uygular. Anahtar türetimi PBKDF2-SHA512 ile `210_000` iterasyon (`SessionCryptoService.Pbkdf2Iterations`) kullanır.
 - **Bellek Hijyeni ve Kilit Açma:** Kilidi açılan parolalar yalnızca sıfırlanabilir bayt dizilerinde tutulur ve işlem sonunda `CryptographicOperations.ZeroMemory` ile temizlenir. Parola girişi ve kasa yönetimi `PasswordVaultModal` üzerinden yürütülür.
 
-## 3. Beceri Kataloğu ve Dış Yol Referansları
+## 3. Çoklu `AGENTS.md` Kuralları, Beceri Kataloğu ve Tekil Dışlama
 
-- **`SkillCatalogService`:** `UserData\Skills` (`AppPaths.SkillsDirectory`) altındaki klasör tabanlı `SKILL.md` becerilerini ve tek dosyalı `.md`/`.txt` becerilerini tarar; ayrıca `Settings.DirectSkillFilePaths` ile verilen dış dosyaları kopyalamadan doğrudan yerinde okur.
-- **Arayüz Entegrasyonu:** Beceriler sohbet girişinde `/` menüsüyle çağrılır ve hızlı oluşturma akışıyla yeni beceri eklenebilir.
-- **Diğer Dış Yerinde Yollar:** `Settings.DirectGgufFilePaths` (yerel GGUF model dosyaları) ve `Settings.CustomRulesFilePath` (özel kurallar dosyası) portable `UserData` klasörüne kopyalanmadan doğrudan kullanıcının seçtiği yoldan okunur.
+- **Çoklu `AGENTS.md` (`RuleCatalogService`):** `Settings.AutoLoadWorkspaceAgentsMd` aktifken çalışma dizininden yukarı doğru bulunan tüm `AGENTS.md` dosyalarını yükler; ek olarak `Settings.RuleFilePaths` içindeki kullanıcı tanımlı kural dosyalarını kopyalamadan yerinde okur. `Settings.DisabledRuleFilePaths` ile her kural tek tek açılıp kapatılabilir; göreli yollar daima aktif çalışma dizinine (`workingDirectory`) göre çözümlenir.
+- **Klasör Taramalı Beceriler ve `ExcludedSkillPaths` (`SkillCatalogService`):** Yerleşik `UserData\Skills`, çalışma alanı `.skills` ve `Settings.SkillDirectories` içindeki klasör tabanlı `SKILL.md` ve tek dosyalı `.md`/`.txt` becerilerini tarar; ayrıca `Settings.DirectSkillFilePaths` dosyalarını kopyalamadan yerinde okur. `Settings.ExcludedSkillPaths` ile tekil beceriler veya bir klasörün tamamı sistem isteminden ve `/` menüsünden dışlanabilir.
+- **Arayüz Entegrasyonu:** Üst başlık çubuğu aktif `AGENTS.md` sayısını, alt `ComposerBar` şeridi aktif/dışlanan beceri özetini gösterir ve tıklanınca doğrudan ilgili modal sekmesini açar. Beceriler sohbet girişinde `/` menüsüyle çağrılır; dışlanan beceriler menüde gizlenir.
+- **Çoklu Ortam Ekleri (`AttachmentMimeDetector`):** Tüm görsel ve dosya ekleri yalnızca uzantıya güvenmeden sihirli bayt (`PNG`, `JPEG`, `WEBP`, `GIF`, `BMP`) denetiminden geçer; `BMP` görüntüler otomatik `PNG`'ye dönüştürülür. Görsel desteklemeyen (`mmproj` bulunmayan) yerel GGUF modellerinde görsel ekler sessizce yutulmaz, `ProviderErrorCode.VisionNotSupported` ile açık uyarı döndürülür.
+- **Diğer Dış Yerinde Yollar:** `Settings.DirectGgufFilePaths` (yerel GGUF model dosyaları) portable `UserData` klasörüne kopyalanmadan doğrudan kullanıcının seçtiği yoldan okunur.
 
 ## 4. Dosya Kontrol Noktaları (`FileCheckpointService`)
 

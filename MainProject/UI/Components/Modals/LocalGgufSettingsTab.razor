@@ -86,7 +86,7 @@
                             </CoreSelect>
                         </div>
                     }
-                    <SecondaryButton OnClick="StartServerAsync" Disabled="@(_isBusy || discoveredModels.Count == 0)">@Strings.SettingsLlamaStartServer</SecondaryButton>
+                    <SecondaryButton OnClick="StartServerAsync" Disabled="@(_isBusy || discoveredModels.Count == 0)">@(server.IsProcessRunning ? Strings.SettingsLlamaRestartServer : Strings.SettingsLlamaStartServer)</SecondaryButton>
                     <DangerButton OnClick="StopServerAsync" Disabled="@(_isBusy || !server.IsProcessRunning)">@Strings.SettingsLlamaStopServer</DangerButton>
                     @if (_isBusy) { <CoreSpinner SizePx="20" BorderWidthPx="2" /> }
                 </div>
@@ -288,6 +288,8 @@
         _isBusy = true;
         try
         {
+            if (LlamaServerProcessManager.Shared.IsProcessRunning)
+                await LlamaServerProcessManager.Shared.StopServerAsync();
             (bool ready, LlamaServerCapabilities? caps, string? error) = await LlamaServerProcessManager.Shared.EnsureServerRunningAsync(targetModel, _lifetimeCts.Token);
             if (ready) Succeed($"{Strings.SettingsLlamaRunning}: {caps?.ModelAlias}");
             else Fail(error ?? Strings.ErrorServerNotRunning);

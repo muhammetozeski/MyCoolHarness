@@ -355,4 +355,7 @@
   <s name="ValidationMaxOutputTokensPositive">Max output tokens must be a positive integer.</s>
   <s name="ValidationMaxContextMin">Maximum context tokens must be at least 1024.</s>
   <s name="ValidationCompactionRatioRange">Compaction trigger ratio must be between 0.01 and 1.0.</s>
+  <s name="SkillsBuiltInEmpty">Built-in folder (empty)</s>
+  <s name="SettingsLlamaRestartServer">Restart Server</s>
+  <s name="OnboardingSignInRequired">Sign-in required</s>
 </strings>

@@ -14,15 +14,18 @@ Read Docs/Architecture.md and Docs/Project-Start.md before application code. Thi
 - File presence, imports and successful compilation do not prove architectural use. Trace the rendered component and C# style-value path.
 - Run scripts/Inspect-Architecture.ps1 when changing root/style/identity wiring. It is a limited source check; verify affected behavior separately.
 
-The original template is C:\E\KodlamaProjeleri\Templates\MyMauiBlazorWebTemplate. Recover optional modules from that source selectively and adapt namespaces/configuration; never overwrite an existing application wholesale.
+The original template is `MyMauiBlazorWebTemplate`. Recover optional modules from that source selectively and adapt namespaces/configuration; never overwrite an existing application wholesale.
 
-## MyCoolHarness v2 Rules and Docs
+## Dokümantasyon
 
-- Read the verified technical docs under `Docs/`:
-  - `Docs/Cercevesiz-Pencere-Ve-Surlenebilir-Modal.md`
-  - `Docs/AiStudio-Otomasyon-Ve-Stealth-WebView2.md`
-  - `Docs/LlamaCpp-Vulkan-Ve-KVCache.md`
-  - `Docs/Gizlilik-Sifreleme-Ve-Beceriler.md`
-- Strict build verification: `dotnet build MyCoolHarness.slnx -c Debug -p:TreatWarningsAsErrors=true -p:GenerateDocumentationFile=true` must pass with 0 errors and 0 warnings.
+İşe başlamadan önce [giriş fihristini](Docs/İçindekiler.md) oku; görevle ilgili doğrulanmış teknik belgelere fihristten ilerle. Projede emekle öğrenilen, tekrar kullanılabilir ve doğrulanmış bilgiyi işin parçası olarak ilgili `Docs/` belgesine işle ve eskiyen bilgiyi güncelle.
+
+## Walkthrough
+
+Projeyi devralırken [Walkthrough rehberini](Walkthrough/Walkthrough-Rehberi.md) uygula; önce kayıt adlarından seçim yap, en yeni güncel çerçeveyi ve ilgili tecrübeleri oku. Sonraki çalışmayı etkileyen bir sonuç, öğrenilen ders veya durum değişikliği oluştuğunda ayrıca istenmesini beklemeden yeni tarihli kayıt ekle. Eski kayıtları düzenlemeye dayalı bir sistem kurma. En az tokenla okuma ve yazma hedefi yalnızca Walkthrough içindir; diğer işlerde tasarruf yapılması veya yapılmaması konusunda hüküm koymaz.
+
+## MyCoolHarness v2 Build and Architecture Rules
+
+- Strict build verification: `dotnet build MyCoolHarness.slnx -c Release -p:TreatWarningsAsErrors=true -p:GenerateDocumentationFile=true` and `dotnet run --project Verification/Verification.csproj -c Release` must pass with 0 errors, 0 warnings, and 0 static/runtime violations.
 - File size limits: `.cs` (except `Strings.cs`) <= 550 lines, method <= 95 lines, `.razor` <= 400 lines, `*Css.razor` <= 350 lines.
 - All C# code, comments, technical logs, and XML `<summary>` docs are written in English; only `MainProject/Localization/Strings.cs` holds Turkish default UI text.

@@ -714,4 +714,10 @@ public static class Strings
     public static string ValidationMaxContextMin = "Maksimum bağlam token sayısı en az 1024 olmalıdır.";
     /// <summary>Validation error for compaction trigger ratio range.</summary>
     public static string ValidationCompactionRatioRange = "Sıkıştırma tetikleme eşiği 0.01 ile 1.0 arasında olmalıdır.";
+    /// <summary>Neutral badge shown when the built-in UserData Skills folder has not been created yet.</summary>
+    public static string SkillsBuiltInEmpty = "Yerleşik klasör (boş)";
+    /// <summary>Button label restarting an already running local llama-server instance.</summary>
+    public static string SettingsLlamaRestartServer = "Yeniden Başlat";
+    /// <summary>Short onboarding status shown when AI Studio Web requires user sign-in.</summary>
+    public static string OnboardingSignInRequired = "Oturum gerekli";
 }

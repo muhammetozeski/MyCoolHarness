@@ -2,6 +2,7 @@
 @inherits HarnessComponentBase
 @using MyCoolHarness.MainProject.Services.Agent
 @using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Providers
 
 <OnboardingPanelCss />
 
@@ -52,9 +53,9 @@
                         <span class="onboarding-card-title">@Strings.OnboardingStepProvider</span>
                     </div>
                     <p class="onboarding-card-desc">@Strings.OnboardingStepProviderDesc</p>
-                    <CoreChip Text="@AiStudioStatusText"
-                              Background="@(IsAiStudioReady ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
-                              TextColor="@(IsAiStudioReady ? AppColors.TextSuccess : AppColors.TextWarning)"
+                    <CoreChip Text="@ActiveProviderStatusText"
+                              Background="@(IsActiveProviderReady ? AppColors.SurfaceTintPrimary : AppColors.SurfaceStrong)"
+                              TextColor="@(IsActiveProviderReady ? AppColors.TextSuccess : AppColors.TextWarning)"
                               PaddingX="@AppMeasures.Space.Px10"
                               PaddingY="@AppMeasures.Space.Px4"
                               FontSize="@AppMeasures.Font.Small" />
@@ -118,12 +119,27 @@
 
     int TotalRuleTokens => HarnessWorkspaceStore.Shared.RulesSnapshot.TotalEstimatedTokens;
 
-    bool IsAiStudioReady => _aiStudioStatus?.IsAuthenticated == true;
+    static bool HasSavedGeminiApiKey => !string.IsNullOrWhiteSpace(Settings.GeminiApiKeyEncrypted.Value);
 
-    string AiStudioStatusText => _aiStudioStatus switch
+    bool IsActiveProviderReady => HarnessWorkspaceStore.Shared.ActiveProviderKind switch
     {
-        { IsAuthenticated: true } => Strings.StatusReady,
-        { IsInitialized: true } => Strings.ErrorNotAuthenticated,
+        LlmProviderKind.AiStudioWeb => _aiStudioStatus?.IsAuthenticated == true,
+        LlmProviderKind.GeminiApi => HasSavedGeminiApiKey,
+        LlmProviderKind.LlamaCpp => LlamaServerProcessManager.Shared.IsProcessRunning,
+        _ => false
+    };
+
+    string ActiveProviderStatusText => HarnessWorkspaceStore.Shared.ActiveProviderKind switch
+    {
+        LlmProviderKind.AiStudioWeb => _aiStudioStatus?.IsAuthenticated == true
+            ? $"{Strings.ProviderAiStudioWeb} · {Strings.StatusReady}"
+            : $"{Strings.ProviderAiStudioWeb} · {Strings.OnboardingSignInRequired}",
+        LlmProviderKind.GeminiApi => HasSavedGeminiApiKey
+            ? $"{Strings.ProviderGeminiApi} · {Strings.SettingsGeminiApiKeySaved}"
+            : $"{Strings.ProviderGeminiApi} · {Strings.SettingsGeminiApiKeyMissing}",
+        LlmProviderKind.LlamaCpp => LlamaServerProcessManager.Shared.IsProcessRunning
+            ? $"{Strings.ProviderLlamaCpp} · {Strings.SettingsLlamaRunning}"
+            : $"{Strings.ProviderLlamaCpp} · {Strings.SettingsLlamaStopped}",
         _ => Strings.ProviderAiStudioWeb
     };
 
@@ -166,9 +182,12 @@
         await AiStudioBrowserBridge.SetWindowVisibilityAsync(sessionId, visible: true);
     }
 
-    void OpenProviderSettings() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.Settings, 0);
+    static void OpenProviderSettings() =>
+        WorkspaceModalState.Shared.Open(
+            WorkspaceModalKind.Settings,
+            HarnessWorkspaceStore.Shared.ActiveProviderKind == LlmProviderKind.LlamaCpp ? 1 : 0);
 
-    void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+    static void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
 
     async Task AddAgentsMdFilesAsync()
     {

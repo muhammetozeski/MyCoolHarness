@@ -6,6 +6,7 @@
 @{
     SkillCatalogSnapshot snapshot = HarnessWorkspaceStore.Shared.SkillsSnapshot;
     string workingDirectory = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
+    string builtInSkillsDir = RuleCatalogService.NormalizePath(AppPaths.SkillsDirectory);
     HashSet<string> removableDirs = new(RuleCatalogService.SplitPaths(Settings.SkillDirectories.Value, workingDirectory), StringComparer.OrdinalIgnoreCase);
     HashSet<string> directFiles = new(RuleCatalogService.SplitPaths(Settings.DirectSkillFilePaths.Value, workingDirectory), StringComparer.OrdinalIgnoreCase);
     List<SkillEntry> filteredSkills = FilterSkills(snapshot.AllSkills);
@@ -80,6 +81,7 @@
                 @foreach (string dir in snapshot.SourceDirectories)
                 {
                     bool exists = Directory.Exists(dir);
+                    bool isBuiltIn = string.Equals(dir, builtInSkillsDir, StringComparison.OrdinalIgnoreCase);
                     bool canRemove = removableDirs.Contains(dir);
                     int dirCount = snapshot.AllSkills.Count(s => string.Equals(s.SourceDirectory, dir, StringComparison.OrdinalIgnoreCase));
 
@@ -89,15 +91,22 @@
                                 <span class="hm-mono">@dir</span>
                                 <div class="hm-row">
                                     <CoreChip Text="@($"{dirCount}")" Background="@AppColors.SurfaceStrong" TextColor="@AppColors.TextSecondary" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
-                                    @if (!exists)
+                                    @if (!exists && isBuiltIn)
+                                    {
+                                        <CoreChip Text="@Strings.SkillsBuiltInEmpty" Background="@AppColors.SurfaceElevated" TextColor="@AppColors.TextSecondary" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
+                                    }
+                                    else if (!exists)
                                     {
                                         <CoreChip Text="@Strings.SkillsDirectoryMissing" Background="@AppColors.ErrorDark" TextColor="@AppColors.TextOnDanger" PaddingX="6" PaddingY="2" FontSize="@AppMeasures.Font.XSmall" />
                                     }
                                 </div>
                             </div>
                             <div class="hm-row">
-                                <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" Disabled="@(!exists || dirCount == 0)" OnClick="@(() => HandleExcludeDirectory(dir, true))">@Strings.SkillsExcludeAll</CoreButton>
-                                <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" Disabled="@(!exists || dirCount == 0)" OnClick="@(() => HandleExcludeDirectory(dir, false))">@Strings.SkillsEnableAll</CoreButton>
+                                @if (exists && dirCount > 0)
+                                {
+                                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" OnClick="@(() => HandleExcludeDirectory(dir, true))">@Strings.SkillsExcludeAll</CoreButton>
+                                    <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn" OnClick="@(() => HandleExcludeDirectory(dir, false))">@Strings.SkillsEnableAll</CoreButton>
+                                }
                                 @if (canRemove)
                                 {
                                     <CoreButton Appearance="ControlAppearance.Bare" CustomClass="skill-mini-btn is-danger" OnClick="@(() => SkillCatalogService.Shared.RemoveSkillDirectory(dir, workingDirectory))">@Strings.ButtonRemove</CoreButton>

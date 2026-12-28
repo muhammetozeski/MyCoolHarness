@@ -6,6 +6,8 @@
 else { @Button() }
 <CoreButtonCss />
 @code {
+    const bool IsLogEnabled = true;
+
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback OnClick { get; set; }
     [Parameter] public bool Disabled { get; set; }
@@ -16,15 +18,14 @@ else { @Button() }
     [Parameter] public Color? Background { get; set; }
     [Parameter] public Color? TextColor { get; set; }
     [Parameter] public (Color Start, Color End)? Gradient { get; set; }
-    [Parameter] public string BorderRadius { get; set; } = AppMeasures.Radius.Medium + "px";
-    [Parameter] public string Padding { get; set; } = AppMeasures.Space.Medium + "px";
-    [Parameter] public int FontSize { get; set; } = AppMeasures.Font.Medium;
-    [Parameter] public int FontWeight { get; set; } = AppMeasures.Weight.Bold;
+    [Parameter] public string? BorderRadius { get; set; }
+    [Parameter] public string? Padding { get; set; }
+    [Parameter] public int? FontSize { get; set; }
+    [Parameter] public int? FontWeight { get; set; }
     [Parameter] public string Shadow { get; set; } = "none";
     [Parameter] public string Border { get; set; } = "none";
     [Parameter] public string? Style { get; set; }
     [Parameter(CaptureUnmatchedValues=true)] public IReadOnlyDictionary<string,object>? AdditionalAttributes { get; set; }
-    const bool IsLogEnabled = true;
 
     RenderFragment Button()=>@<button @attributes="HtmlAttributes(AdditionalAttributes)" @ref="NativeElement" type="@Type" class="@CssClass" style="@WithPosition(ComputedStyle)" disabled="@Disabled" @onclick="OnClick">@ChildContent</button>;
     string CssClass
@@ -36,7 +37,23 @@ else { @Button() }
             return classes;
         }
     }
-    string? ComputedStyle => Appearance == ControlAppearance.Standard
-        ? $"background:{(Gradient is { } gradient ? $"linear-gradient(135deg,{gradient.Start.ToRgbaHex(true)},{gradient.End.ToRgbaHex(true)})" : Background?.ToRgbaHex(true) ?? "transparent")};color:{TextColor?.ToRgbaHex(true) ?? "inherit"};border-radius:{BorderRadius};padding:{Padding};font-size:{FontSize}px;font-weight:{FontWeight};box-shadow:{Shadow};border:{Border};{Style}"
-        : Style;
+    string? ComputedStyle => Appearance == ControlAppearance.Standard ? BuildStandardStyle() : Style;
+
+    string BuildStandardStyle()
+    {
+        string bg = Disabled
+            ? AppColors.SurfaceSubtle.ToRgbaHex(true)
+            : (Gradient is { } gradient
+                ? $"linear-gradient(135deg,{gradient.Start.ToRgbaHex(true)},{gradient.End.ToRgbaHex(true)})"
+                : Background?.ToRgbaHex(true) ?? "transparent");
+        string fg = Disabled ? AppColors.TextMuted.ToRgbaHex(true) : TextColor?.ToRgbaHex(true) ?? "inherit";
+        string shadow = Disabled ? "none" : Shadow;
+        string border = Disabled ? $"{AppMeasures.Border.Thin}px solid {AppColors.ControlBorder.ToRgbaHex(true)}" : Border;
+        string extra = string.Concat(
+            BorderRadius is not null ? $"border-radius:{BorderRadius};" : string.Empty,
+            Padding is not null ? $"padding:{Padding};" : string.Empty,
+            FontSize is { } fontSize ? $"font-size:{fontSize}px;" : string.Empty,
+            FontWeight is { } fontWeight ? $"font-weight:{fontWeight};" : string.Empty);
+        return $"background:{bg};color:{fg};box-shadow:{shadow};border:{border};{extra}{Style}";
+    }
 }

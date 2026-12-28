@@ -81,9 +81,9 @@
 
                 <CoreButton Appearance="ControlAppearance.Compact"
                             CustomClass="composer-tool-btn composer-rules-btn"
-                            title="@Strings.HeaderRulesAndSkills"
-                            OnClick="OpenRulesModal">
-                    📜 @RulesBadgeLabel
+                            title="@Strings.TabSkillCatalog"
+                            OnClick="OpenSkillsModal">
+                    🧩 @SkillsBadgeLabel
                 </CoreButton>
             </div>
 
@@ -129,9 +129,17 @@
     bool IsAgentBusy => HarnessWorkspaceStore.Shared.IsAgentBusy;
     bool IsActiveSessionEphemeral => HarnessWorkspaceStore.Shared.ActiveSession?.IsEphemeral == true;
     bool CanSubmit => !IsAgentBusy && (!string.IsNullOrWhiteSpace(_draftText) || _attachments.Count > 0);
-    string RulesBadgeLabel => HarnessWorkspaceStore.Shared.RulesSnapshot.ActiveEnabledCount is var count && count > 0
-        ? string.Format(Strings.AgentsMdActiveBadge, count)
-        : Strings.AgentsMdNoneBadge;
+    static string SkillsBadgeLabel
+    {
+        get
+        {
+            SkillCatalogSnapshot skills = HarnessWorkspaceStore.Shared.SkillsSnapshot;
+            string activeLabel = string.Format(Strings.SkillsActiveCount, skills.ActiveSkills.Count);
+            return skills.ExcludedCount > 0
+                ? $"{activeLabel} · {string.Format(Strings.SkillsExcludedCount, skills.ExcludedCount)}"
+                : activeLabel;
+        }
+    }
 
     protected override void OnInitialized()
     {
@@ -321,7 +329,7 @@
     void ClearLocalError() => _localError = null;
     void HandleDragEnter() => _isDragOver = true;
     void HandleDragLeave() => _isDragOver = false;
-    void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+    static void OpenSkillsModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 1);
     void HandleExternalStateChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()

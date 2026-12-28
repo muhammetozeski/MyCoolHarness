@@ -1,12 +1,14 @@
 <style>
     :where(.@(CoreButtonClasses.Base)){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;cursor:pointer;text-align:center}
-    .@(CoreButtonClasses.Standard){transition:transform @(AppMeasures.Duration.Fast)s,box-shadow @(AppMeasures.Duration.Fast)s,opacity @(AppMeasures.Duration.Fast)s;gap:@(AppMeasures.Space.Px8)px}
+    :where(.@(CoreButtonClasses.Standard)){border-radius:@(AppMeasures.Radius.Medium)px;padding:@(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px16)px;font-size:@(AppMeasures.Font.Normal)px;font-weight:@AppMeasures.Weight.Bold;line-height:@AppMeasures.LineHeight.Tight}
+    .@(CoreButtonClasses.Standard){transition:transform @(AppMeasures.Duration.Fast)s,box-shadow @(AppMeasures.Duration.Fast)s,opacity @(AppMeasures.Duration.Fast)s,filter @(AppMeasures.Duration.Fast)s;gap:@(AppMeasures.Space.Px8)px}
+    .@(CoreButtonClasses.Standard):hover:not(:disabled){filter:brightness(1.08)}
     .@(CoreButtonClasses.Compact){font:inherit;border:@(AppMeasures.Border.Thin)px solid @AppColors.ControlBorder.ToRgbaHex(true);border-radius:@(AppMeasures.Radius.Px6)px;background:@AppColors.Control.ToRgbaHex(true);color:@AppColors.TextPrimary.ToRgbaHex(true)}
     .@(CoreButtonClasses.Compact):hover{background:@AppColors.ControlHover.ToRgbaHex(true)}
     :where(.@(CoreButtonClasses.Bare)){font:inherit}
     :where(.@(CoreButtonClasses.Bare),.@(CoreButtonClasses.Compact)){display:inline-block}
     .@(CoreButtonClasses.Full){display:flex;width:@(AppMeasures.Percent.Full)%}
     .@(CoreButtonClasses.Standard):active:not(:disabled){transform:scale(0.98)}
-    .@(CoreButtonClasses.Base):disabled{cursor:default;background:@AppColors.SurfaceSubtle.ToRgbaHex(true);color:@AppColors.TextMuted.ToRgbaHex(true);border-color:@AppColors.ControlBorder.ToRgbaHex(true)}
-:where(.@(CoreButtonClasses.Bare)){background:transparent;border:0;color:inherit;padding:0}
+    .@(CoreButtonClasses.Base):disabled{cursor:not-allowed;background:@AppColors.SurfaceSubtle.ToRgbaHex(true);color:@AppColors.TextMuted.ToRgbaHex(true);border-color:@AppColors.ControlBorder.ToRgbaHex(true);box-shadow:none}
+    :where(.@(CoreButtonClasses.Bare)){background:transparent;border:0;color:inherit;padding:0}
 </style>
