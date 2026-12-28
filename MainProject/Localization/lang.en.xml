@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<strings>
+  <LanguageName>English</LanguageName>
+  <s name="AppTitle">MyCoolHarness</s>
+  <s name="AppDescription">Local and cloud AI workspace</s>
+  <s name="SettingLanguage">Language</s>
+  <s name="LanguageSystem">Follow Windows</s>
+  <s name="SettingsTitle">Settings</s>
+  <s name="SettingsSaved">Settings saved.</s>
+  <s name="ButtonSave">Save</s>
+  <s name="ButtonCancel">Cancel</s>
+  <s name="ButtonRetry">Retry</s>
+  <s name="ButtonClose">Close</s>
+  <s name="ButtonOpenFolder">Open folder</s>
+  <s name="StatusReady">Ready</s>
+  <s name="StatusWorking">Operation in progress.</s>
+  <s name="StatusCompleted">Operation completed.</s>
+  <s name="StatusCanceled">Operation canceled.</s>
+  <s name="StatusFailed">The operation could not be completed.</s>
+  <s name="ErrorSettingsLoad">Failed to load settings: {0}</s>
+  <s name="ErrorSettingsSave">Failed to save settings: {0}</s>
+</strings>

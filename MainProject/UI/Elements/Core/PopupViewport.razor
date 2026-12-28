@@ -1,0 +1,67 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JavaScript
+@code {
+    /// <summary>Ambient popup scope notified when the browser viewport changes.</summary>
+    [CascadingParameter] public PopupScope? Scope { get; set; }
+
+    IJSObjectReference? Module, Subscription;
+    DotNetObjectReference<PopupViewport>? Reference;
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            Module = await JavaScript.InvokeAsync<IJSObjectReference>("import", "./_content/MainProject/ui/element.js");
+            Reference = DotNetObjectReference.Create(this);
+            Subscription = await Module.InvokeAsync<IJSObjectReference>("observeViewport", Reference);
+        }
+        catch (JSException error)
+        {
+            Log($"PopupViewport JS initialization failed: {error.Message}");
+        }
+        catch (JSDisconnectedException)
+        {
+            // Host disconnected before viewport observation started.
+        }
+    }
+
+    /// <summary>Forwards browser resize or scroll viewport events to the active <see cref="PopupScope"/>.</summary>
+    [JSInvokable]
+    public Task ViewportChanged() => InvokeAsync(() => Scope?.Resize());
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (Subscription is not null)
+            {
+                await Subscription.InvokeVoidAsync("dispose");
+                await Subscription.DisposeAsync();
+            }
+
+            if (Module is not null)
+            {
+                await Module.DisposeAsync();
+            }
+        }
+        catch (JSException)
+        {
+            // Ignore transient JS errors during teardown.
+        }
+        catch (JSDisconnectedException)
+        {
+            // Host already disconnected during teardown.
+        }
+        finally
+        {
+            Reference?.Dispose();
+        }
+    }
+}

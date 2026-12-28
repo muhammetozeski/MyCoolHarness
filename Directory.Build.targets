@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Force modern portable RIDs onto RuntimeIdentifier before framework reference
+    resolution runs so both restore and build graphs use the .NET 11 RID graph.
+  -->
+  <Target Name="MyCoolHarness_TranslateLegacyRid"
+          BeforeTargets="_TranslateRidToCurrent;_ResolveFrameworkReferences;Restore;Build">
+    <PropertyGroup>
+      <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-x64'">win-x64</RuntimeIdentifier>
+      <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-x86'">win-x86</RuntimeIdentifier>
+      <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-arm64'">win-arm64</RuntimeIdentifier>
+      <UseMonoRuntime Condition="'$(UseMonoRuntime)' == ''">false</UseMonoRuntime>
+    </PropertyGroup>
+  </Target>
+</Project>

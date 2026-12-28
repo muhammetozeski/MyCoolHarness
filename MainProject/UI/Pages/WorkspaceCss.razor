@@ -1,0 +1,31 @@
+@namespace MyCoolHarness.MainProject.UI.Pages
+
+@{
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+}
+
+<style>
+    .workspace-shell {
+        width: @(AppMeasures.Percent.Full)%;
+        height: @(AppMeasures.Viewport.Full)vh;
+        padding: @(AppMeasures.Space.Large)px;
+        box-sizing: border-box;
+        background: transparent;
+    }
+
+    .workspace-placeholder-card {
+        max-width: 520px;
+    }
+
+    .workspace-title {
+        color: @textPrimary;
+        font-size: @(AppMeasures.Font.Large)px;
+        font-weight: 600;
+    }
+
+    .workspace-subtitle {
+        color: @textSecondary;
+        font-size: @(AppMeasures.Font.Medium)px;
+    }
+</style>

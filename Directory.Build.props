@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    .NET 11 SDK uses the portable RID graph for framework reference resolution.
+    Translate legacy Windows RIDs emitted by workloads or tooling to modern equivalents
+    so restore and build graphs always resolve cleanly.
+  -->
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-x86'">win-x86</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == 'win10-arm64'">win-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+</Project>

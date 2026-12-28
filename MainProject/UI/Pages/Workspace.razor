@@ -1,0 +1,14 @@
+@page "/"
+@namespace MyCoolHarness.MainProject.UI.Pages
+@using MyCoolHarness.MainProject.Localization
+
+<WorkspaceCss />
+
+<Stack Direction="@Stack.Directions.Column" Space="@AppMeasures.Space.Medium" CustomClass="workspace-shell">
+    <CoreCard CustomClass="workspace-placeholder-card">
+        <Stack Direction="@Stack.Directions.Column" Space="@AppMeasures.Space.Small">
+            <span class="workspace-title">@Strings.AppTitle</span>
+            <span class="workspace-subtitle">@Strings.StatusReady</span>
+        </Stack>
+    </CoreCard>
+</Stack>
