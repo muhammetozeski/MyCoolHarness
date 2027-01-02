@@ -31,7 +31,9 @@
         {
             @foreach (ModelDescriptor model in _models)
             {
-                <option value="@model.Id">@model.DisplayName</option>
+                <option @key="model.Id"
+                        value="@model.Id"
+                        selected="@string.Equals(model.Id, SelectedModelId, StringComparison.OrdinalIgnoreCase)">@model.DisplayName</option>
             }
         }
     </CoreSelect>
@@ -85,7 +87,7 @@
     bool _isLoadingModels;
     bool _bridgeSubscribed;
     bool _storeSubscribed;
-    bool _lastAiStudioAuthState;
+    bool _hasLoadedLiveAiStudioModels;
     int _loadVersion;
 
     LlmProviderKind SelectedProvider => HarnessWorkspaceStore.Shared.ActiveProviderKind;
@@ -179,7 +181,14 @@
         HarnessWorkspaceStore.Shared.SetProviderSelection(SelectedProvider, SelectedModelId, nextThinking);
     }
 
-    Task RefreshModelsAsync() => LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false);
+    Task RefreshModelsAsync()
+    {
+        if (SelectedProvider == LlmProviderKind.AiStudioWeb)
+        {
+            AiStudioWebProvider.Shared.InvalidateModelCache();
+        }
+        return LoadModelsForProviderAsync(SelectedProvider, keepSelectionIfMissing: false);
+    }
 
     async Task LoadModelsForProviderAsync(LlmProviderKind kind, bool keepSelectionIfMissing)
     {
@@ -230,11 +239,9 @@
 
     void HandleAiStudioStatusChanged(AiStudioBridgeStatus status)
     {
-        bool becameAuthenticated = status.IsAuthenticated && !_lastAiStudioAuthState;
-        _lastAiStudioAuthState = status.IsAuthenticated;
-
-        if (becameAuthenticated && SelectedProvider == LlmProviderKind.AiStudioWeb)
+        if (status.IsAuthenticated && !_hasLoadedLiveAiStudioModels && SelectedProvider == LlmProviderKind.AiStudioWeb)
         {
+            _hasLoadedLiveAiStudioModels = true;
             Log("AI Studio authenticated; refreshing live model list.", isRun: IsLogEnabled);
             _ = InvokeAsync(() => LoadModelsForProviderAsync(LlmProviderKind.AiStudioWeb, keepSelectionIfMissing: false));
         }

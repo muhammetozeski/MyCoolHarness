@@ -44,12 +44,12 @@ public sealed class AiStudioWebProvider : ILlmProvider
     static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
     static readonly IReadOnlyList<ModelDescriptor> DefaultModels =
     [
-        new("gemini-4-neon", "Gemini 4 Neon", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
-        new("gemini-4-carbon", "Gemini 4 Carbon", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
+        new("gemini-4-neon", "Gemini Neon", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
+        new("gemini-4-carbon", "Gemini Carbon", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
         new("gemini-helium", "Gemini Helium", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
-        new("gemini-4-hydrogen", "Gemini 4 Hydrogen", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
+        new("gemini-4-hydrogen", "Gemini Hydrogen", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini4MaxOutputTokens, true, true),
         new("gemini-3.8-flash", "Gemini 3.8 Flash", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini3MaxOutputTokens, true, true),
-        new("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini3MaxOutputTokens, true, true),
+        new("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini3MaxOutputTokens, true, true),
         new("gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini3MaxOutputTokens, true, true),
         new("gemini-3-flash-preview", "Gemini 3 Flash Preview", LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, Gemini3MaxOutputTokens, true, true)
     ];
@@ -106,10 +106,13 @@ public sealed class AiStudioWebProvider : ILlmProvider
             : status.IsAuthenticated ? "Connected to Google AI Studio" : "Sign in to Google AI Studio";
         return new ProviderConnectionStatus(Kind, status.IsInitialized && status.IsAuthenticated, isBusy, status.IsAuthenticated, summary, status.DiagnosticMessage, code);
     }
+    /// <summary>Clears the cached live model list so the next <see cref="ListModelsAsync"/> call re-queries the DOM.</summary>
+    public void InvalidateModelCache() => Volatile.Write(ref _cachedLiveModels, null);
     /// <inheritdoc />
     public async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<ModelDescriptor> fallback = Volatile.Read(ref _cachedLiveModels) ?? DefaultModels;
+        if (Volatile.Read(ref _cachedLiveModels) is { Count: > 0 } cached) return cached;
+        IReadOnlyList<ModelDescriptor> fallback = DefaultModels;
         string sessionId = Volatile.Read(ref _lastActiveSessionId);
         AiStudioBridgeStatus status = await AiStudioBrowserBridge.GetStatusAsync(sessionId, ct).WaitAsync(ct).ConfigureAwait(false);
         if (!status.IsInitialized || !status.IsAuthenticated) return fallback;
@@ -515,7 +518,8 @@ public sealed class AiStudioWebProvider : ILlmProvider
     void HandleBridgeStatusChanged(AiStudioBridgeStatus status)
     {
         int currentAuth = status.IsAuthenticated ? 1 : 0;
-        if (Interlocked.Exchange(ref _lastKnownAuthenticated, currentAuth) == 0 && currentAuth == 1) { Volatile.Write(ref _cachedLiveModels, null); Log("[AiStudioWeb] Auth transitioned false -> true; cleared cached live model list.", isRun: IsLogEnabled); }
+        if (Interlocked.Exchange(ref _lastKnownAuthenticated, currentAuth) == 0 && currentAuth == 1 && Volatile.Read(ref _cachedLiveModels) is null)
+            Log("[AiStudioWeb] Auth transitioned false -> true; live model list ready for initial refresh.", isRun: IsLogEnabled);
     }
 
     static void HandleSessionPromptUrlChanged(string sessionId, string url)
@@ -527,7 +531,8 @@ public sealed class AiStudioWebProvider : ILlmProvider
     static bool IsRateLimitText(string? errorText) =>
         !string.IsNullOrWhiteSpace(errorText) &&
         (errorText.Contains("rate limit", StringComparison.OrdinalIgnoreCase) || errorText.Contains("quota", StringComparison.OrdinalIgnoreCase) ||
-         errorText.Contains("429", StringComparison.OrdinalIgnoreCase) || errorText.Contains("too many requests", StringComparison.OrdinalIgnoreCase));
+         errorText.Contains("429", StringComparison.OrdinalIgnoreCase) || errorText.Contains("too many requests", StringComparison.OrdinalIgnoreCase) ||
+         errorText.Contains("permission denied", StringComparison.OrdinalIgnoreCase));
 
     sealed class RateLimitRetryException(ProviderStreamEvent rateLimitEvent) : Exception(rateLimitEvent.ErrorMessage ?? "Rate limited by AI Studio.") { public ProviderStreamEvent RateLimitEvent { get; } = rateLimitEvent; }
     sealed class SessionRuntimeState { public readonly SemaphoreSlim DomLock = new(1, 1); public int BusyFlag; public string? LastToolsHash; public bool HasPendingToolCards; public string? LastModelId; public string? LastSystemPrompt; public string? LastControlsJson; }

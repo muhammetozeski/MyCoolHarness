@@ -273,6 +273,7 @@ static class AiStudioDomScripts
             return (nameMatch || urlMatch) ? { activeText, curUrl } : null;
           }, 4000, 100);
           await closeOverlay();
+          if (matched) await sleep(350);
           const finalActive = matched?.activeText || readActiveName() || expectedRowId;
           return {
             ok: !!matched,
