@@ -1,0 +1,293 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Modals
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.PromptLibTitle"
+           Icon="📋"
+           InitialWidth="820"
+           InitialHeight="620"
+           MinWidth="520"
+           MinHeight="400"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <PromptLibraryModalCss />
+
+        @{
+            IReadOnlyList<PromptTemplateItem> allTemplates = PromptTemplateService.Shared.GetAllTemplates();
+            List<string> categories = [.. allTemplates.Select(static t => t.Category).Where(static c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)];
+            List<PromptTemplateItem> filtered = FilterTemplates(allTemplates);
+        }
+
+        <div class="hm-shell prompt-lib-shell">
+            <div class="hm-row">
+                <div class="hm-grow hm-field">
+                    <CoreInput Placeholder="@Strings.PromptLibSearchPlaceholder"
+                               Icon="🔍"
+                               Value="@_searchText"
+                               ValueChanged="HandleSearchChanged" />
+                </div>
+                <div class="prompt-lib-category-wrap hm-field">
+                    <CoreSelect Value="@_selectedCategory" ValueChanged="HandleCategoryChanged">
+                        <option value="">@Strings.PromptLibAllCategories</option>
+                        @foreach (string cat in categories)
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </CoreSelect>
+                </div>
+                <PrimaryButton OnClick="ToggleCreateForm">
+                    ＋ @Strings.PromptLibNewTemplate
+                </PrimaryButton>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_statusMessage))
+            {
+                <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+            }
+
+            @if (_isFormOpen)
+            {
+                <CoreCard Background="@AppColors.SurfaceNormal"
+                          Padding="@($"{AppMeasures.Space.Px12}px")"
+                          BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                          BackdropFilter="none"
+                          Shadow="none">
+                    <div class="prompt-lib-form">
+                        <h4 class="hm-section-title">@(_editingId is null ? Strings.PromptLibNewTemplate : Strings.PromptLibEditTemplate)</h4>
+                        <div class="hm-grid-2">
+                            <div class="hm-field">
+                                <span class="hm-label">@Strings.PromptLibFieldTitle</span>
+                                <CoreInput @bind-Value="_formTitle" />
+                            </div>
+                            <div class="hm-field">
+                                <span class="hm-label">@Strings.PromptLibFieldCategory</span>
+                                <CoreInput @bind-Value="_formCategory" />
+                            </div>
+                        </div>
+                        <div class="hm-field">
+                            <span class="hm-label">@Strings.PromptLibFieldContent</span>
+                            <CoreInput Multiline="true" Rows="4" @bind-Value="_formContent" />
+                        </div>
+                        <div class="hm-row">
+                            <PrimaryButton OnClick="SaveTemplate">@Strings.ButtonSave</PrimaryButton>
+                            <SecondaryButton OnClick="CancelForm">@Strings.ButtonCancel</SecondaryButton>
+                        </div>
+                    </div>
+                </CoreCard>
+            }
+
+            <div class="hm-scroll">
+                @if (filtered.Count == 0)
+                {
+                    <div class="hm-empty">@Strings.PromptLibEmpty</div>
+                }
+                else
+                {
+                    @foreach (PromptTemplateItem item in filtered)
+                    {
+                        <CoreCard @key="item.Id"
+                                  Background="@AppColors.SurfaceNormal"
+                                  Padding="@($"{AppMeasures.Space.Px12}px")"
+                                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                                  BackdropFilter="none"
+                                  Shadow="none">
+                            <div class="prompt-lib-card">
+                                <div class="hm-row-between">
+                                    <div class="hm-row">
+                                        <span class="hm-section-title">@item.Title</span>
+                                        <CoreChip Text="@item.Category"
+                                                  Background="@AppColors.SurfaceStrong"
+                                                  TextColor="@AppColors.TextSecondary"
+                                                  PaddingX="@AppMeasures.Space.Px8"
+                                                  PaddingY="@AppMeasures.Space.Px2"
+                                                  FontSize="@AppMeasures.Font.XSmall" />
+                                        <CoreChip Text="@(item.IsBuiltIn ? Strings.PromptLibBuiltInBadge : Strings.PromptLibCustomBadge)"
+                                                  Background="@(item.IsBuiltIn ? AppColors.SurfaceTintPrimary : AppColors.SurfaceTintAccent)"
+                                                  TextColor="@AppColors.TextPrimary"
+                                                  PaddingX="@AppMeasures.Space.Px8"
+                                                  PaddingY="@AppMeasures.Space.Px2"
+                                                  FontSize="@AppMeasures.Font.XSmall" />
+                                    </div>
+                                    <div class="hm-row">
+                                        <CoreButton Appearance="ControlAppearance.Compact" CustomClass="hm-compact-btn is-primary" OnClick="() => InsertTemplateAsync(item)">
+                                            ↳ @Strings.PromptLibInsertComposer
+                                        </CoreButton>
+                                        <CoreButton Appearance="ControlAppearance.Compact" CustomClass="hm-compact-btn" OnClick="() => CopyTemplateAsync(item)">
+                                            @(string.Equals(_copiedId, item.Id, StringComparison.Ordinal) ? Strings.LabelCopied : Strings.ButtonCopy)
+                                        </CoreButton>
+                                        @if (!item.IsBuiltIn)
+                                        {
+                                            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="hm-compact-btn" OnClick="() => BeginEditCustom(item)">
+                                                ✎
+                                            </CoreButton>
+                                            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="hm-compact-btn is-danger" OnClick="() => DeleteCustom(item.Id)">
+                                                🗑
+                                            </CoreButton>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="prompt-lib-preview">@item.Content</div>
+                            </div>
+                        </CoreCard>
+                    }
+                }
+            </div>
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    /// <summary>Controls whether the prompt library modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string _searchText = string.Empty;
+    string _selectedCategory = string.Empty;
+    string _formTitle = string.Empty;
+    string _formCategory = string.Empty;
+    string _formContent = string.Empty;
+    string? _editingId;
+    string? _copiedId;
+    string _statusMessage = string.Empty;
+    bool _isFormOpen;
+    bool _statusIsError;
+
+    List<PromptTemplateItem> FilterTemplates(IReadOnlyList<PromptTemplateItem> all)
+    {
+        string needle = _searchText.Trim();
+        List<PromptTemplateItem> result = [];
+        foreach (PromptTemplateItem item in all)
+        {
+            if (!string.IsNullOrWhiteSpace(_selectedCategory) &&
+                !string.Equals(item.Category, _selectedCategory, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (needle.Length > 0 &&
+                !item.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
+                !item.Category.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
+                !item.Content.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            result.Add(item);
+        }
+
+        return result;
+    }
+
+    void HandleSearchChanged(string value) => _searchText = value ?? string.Empty;
+    void HandleCategoryChanged(string? value) => _selectedCategory = value ?? string.Empty;
+
+    void ToggleCreateForm()
+    {
+        if (_isFormOpen && _editingId is null)
+        {
+            _isFormOpen = false;
+            return;
+        }
+
+        _editingId = null;
+        _formTitle = string.Empty;
+        _formCategory = string.Empty;
+        _formContent = string.Empty;
+        _statusMessage = string.Empty;
+        _isFormOpen = true;
+    }
+
+    void BeginEditCustom(PromptTemplateItem item)
+    {
+        _editingId = item.Id;
+        _formTitle = item.Title;
+        _formCategory = item.Category;
+        _formContent = item.Content;
+        _statusMessage = string.Empty;
+        _isFormOpen = true;
+    }
+
+    void CancelForm()
+    {
+        _isFormOpen = false;
+        _editingId = null;
+        _formTitle = string.Empty;
+        _formCategory = string.Empty;
+        _formContent = string.Empty;
+    }
+
+    void SaveTemplate()
+    {
+        if (string.IsNullOrWhiteSpace(_formTitle) || string.IsNullOrWhiteSpace(_formContent))
+        {
+            _statusMessage = Strings.PromptLibRequiredError;
+            _statusIsError = true;
+            return;
+        }
+
+        PromptTemplateItem saved = PromptTemplateService.Shared.SaveCustomTemplate(_formTitle, _formCategory, _formContent, _editingId);
+        _statusMessage = string.Format(Strings.PromptLibSavedNotice, saved.Title);
+        _statusIsError = false;
+        CancelForm();
+    }
+
+    void DeleteCustom(string id)
+    {
+        if (PromptTemplateService.Shared.DeleteCustomTemplate(id))
+        {
+            _statusMessage = Strings.PromptLibDeletedNotice;
+            _statusIsError = false;
+        }
+    }
+
+    async Task InsertTemplateAsync(PromptTemplateItem item)
+    {
+        string expanded = Expand(item);
+        WorkspaceModalState.Shared.RequestComposerInsert(expanded);
+        await HandleClose();
+    }
+
+    async Task CopyTemplateAsync(PromptTemplateItem item)
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(Expand(item));
+        _copiedId = item.Id;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        if (string.Equals(_copiedId, item.Id, StringComparison.Ordinal))
+        {
+            _copiedId = null;
+        }
+    }
+
+    static string Expand(PromptTemplateItem item) =>
+        PromptTemplateService.ExpandTemplate(
+            item.Content,
+            HarnessWorkspaceStore.Shared.ActiveWorkingDirectory,
+            HarnessWorkspaceStore.Shared.ActiveSession?.Title);
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+}

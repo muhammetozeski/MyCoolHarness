@@ -1,0 +1,177 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Modals
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<SessionInspectorStatsTabCss />
+
+@{
+    HarnessSession? session = HarnessWorkspaceStore.Shared.ActiveSession;
+    SessionStatisticsSnapshot stats = HarnessWorkspaceStore.Shared.GetActiveSessionStatistics();
+}
+
+<div class="hm-scroll inspector-stats-root">
+    @if (session is null)
+    {
+        <div class="hm-empty">@Strings.InspectorNoActiveSession</div>
+    }
+    else
+    {
+        <div class="hm-grid-3">
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatUserTurns</span>
+                <span class="inspector-stat-value">@stats.UserTurns</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatAssistantTurns</span>
+                <span class="inspector-stat-value">@stats.AssistantTurns</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatToolCalls</span>
+                <span class="inspector-stat-value">@($"{stats.ToolCallCount} (✓{stats.ToolSucceededCount} / ✕{stats.ToolFailedCount})")</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatBookmarks</span>
+                <span class="inspector-stat-value">@stats.BookmarkedCount</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatInputTokens</span>
+                <span class="inspector-stat-value">@stats.TotalInputTokens</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatOutputTokens</span>
+                <span class="inspector-stat-value">@stats.TotalOutputTokens</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatCacheTokens</span>
+                <span class="inspector-stat-value">@stats.TotalCacheHitTokens</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatContextUsage</span>
+                <span class="inspector-stat-value">@($"{stats.EstimatedContextTokens} ({stats.ContextUtilizationPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}%)")</span>
+            </div>
+            <div class="inspector-stat-card">
+                <span class="inspector-stat-label">@Strings.InspectorStatElapsed</span>
+                <span class="inspector-stat-value">@($"{(stats.TotalElapsedMs / 1000.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}s")</span>
+            </div>
+        </div>
+    }
+
+    <CoreCard Background="@AppColors.SurfaceNormal"
+              Padding="@($"{AppMeasures.Space.Px14}px")"
+              BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+              BackdropFilter="none"
+              Shadow="none">
+        <div class="inspector-export-stack">
+            <h4 class="hm-section-title">@Strings.InspectorExportTitle</h4>
+
+            @if (session is not null)
+            {
+                <div class="inspector-export-list">
+                    @foreach ((SessionExportFormat Format, string Label, string Ext) entry in ExportFormats)
+                    {
+                        <div class="inspector-export-row" @key="entry.Format">
+                            <span class="inspector-export-label">@entry.Label</span>
+                            <div class="hm-row">
+                                <CoreButton Appearance="ControlAppearance.Compact"
+                                            CustomClass="hm-compact-btn"
+                                            OnClick="() => CopyExportAsync(session, entry.Format, entry.Label)">
+                                    📋 @Strings.InspectorCopyAction
+                                </CoreButton>
+                                <CoreButton Appearance="ControlAppearance.Compact"
+                                            CustomClass="hm-compact-btn is-primary"
+                                            OnClick="() => ExportToFileAsync(session, entry.Format, entry.Ext)">
+                                    💾 @Strings.InspectorExportFileAction
+                                </CoreButton>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="hm-row">
+                <SecondaryButton OnClick="ImportSessionAsync">
+                    📥 @Strings.InspectorImportBtn
+                </SecondaryButton>
+            </div>
+        </div>
+    </CoreCard>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="hm-banner @(_statusIsError ? "is-error" : "is-success")">@_statusMessage</div>
+    }
+</div>
+
+@code {
+    string _statusMessage = string.Empty;
+    bool _statusIsError;
+
+    static (SessionExportFormat Format, string Label, string Ext)[] ExportFormats =>
+    [
+        (SessionExportFormat.FullMarkdown, Strings.InspectorFormatFullMd, ".md"),
+        (SessionExportFormat.CleanMarkdown, Strings.InspectorFormatCleanMd, ".md"),
+        (SessionExportFormat.Json, Strings.InspectorFormatJson, ".json"),
+        (SessionExportFormat.Html, Strings.InspectorFormatHtml, ".html")
+    ];
+
+    async Task CopyExportAsync(HarnessSession session, SessionExportFormat format, string label)
+    {
+        string text = SessionExportService.ExportToText(session, format);
+        await DesktopWindowBridge.WriteClipboardTextAsync(text);
+        _statusMessage = string.Format(Strings.InspectorCopiedNotice, label);
+        _statusIsError = false;
+    }
+
+    async Task ExportToFileAsync(HarnessSession session, SessionExportFormat format, string extension)
+    {
+        string defaultDir = Path.Combine(AppPaths.UserData, "Exports");
+        string? pickedFolder = await DesktopWindowBridge.PickFolderAsync(Strings.InspectorExportFileAction, defaultDir);
+        DesktopWindowBridge.RestoreMainWindowFocus();
+
+        string targetDir = string.IsNullOrWhiteSpace(pickedFolder) ? defaultDir : pickedFolder;
+        string safeBase = SanitizeFileName(string.IsNullOrWhiteSpace(session.Title) ? session.Id : session.Title);
+        string fileName = $"{safeBase}_{format}_{DateTime.Now:yyyyMMdd_HHmmss}{extension}";
+        string destination = Path.Combine(targetDir, fileName);
+
+        OperationResult<string> result = await HarnessWorkspaceStore.Shared.ExportActiveSessionToFileAsync(destination, format);
+        if (result.Succeeded && result.Value is not null)
+        {
+            _statusMessage = string.Format(Strings.InspectorExportedNotice, result.Value);
+            _statusIsError = false;
+        }
+        else
+        {
+            _statusMessage = result.Error?.Message ?? Strings.InspectorOperationFailed;
+            _statusIsError = true;
+        }
+    }
+
+    async Task ImportSessionAsync()
+    {
+        IReadOnlyList<string> files = await DesktopWindowBridge.PickFilesAsync(Strings.InspectorImportBtn, allowMultiple: false, ".json", ".md");
+        DesktopWindowBridge.RestoreMainWindowFocus();
+        if (files.Count == 0) return;
+
+        OperationResult<HarnessSession> result = await HarnessWorkspaceStore.Shared.ImportSessionFromFileAsync(files[0]);
+        if (result.Succeeded && result.Value is not null)
+        {
+            _statusMessage = string.Format(Strings.InspectorImportedNotice, result.Value.Title);
+            _statusIsError = false;
+        }
+        else
+        {
+            _statusMessage = result.Error?.Message ?? Strings.InspectorOperationFailed;
+            _statusIsError = true;
+        }
+    }
+
+    static string SanitizeFileName(string input)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        char[] chars = input.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
+        string cleaned = new string(chars).Trim('_');
+        if (cleaned.Length == 0) return "session";
+        return cleaned.Length > 48 ? cleaned[..48] : cleaned;
+    }
+}

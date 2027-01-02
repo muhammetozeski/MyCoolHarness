@@ -1,14 +1,37 @@
 @namespace MyCoolHarness.MainProject.UI.Components.Stream
+@using MyCoolHarness.MainProject.Services.Agent
 @using MyCoolHarness.MainProject.Services.Platform
 @using MyCoolHarness.MainProject.Services.Transcript
 
 <MessageCardCss />
 
-<article class="msg-card @RoleCssClass">
+@{
+    bool isReadOnly = HarnessWorkspaceStore.Shared.ActiveSession?.IsReadOnly == true;
+    string? timingLabel = BuildTimingLabel();
+}
+
+<article class="msg-card @RoleCssClass @(Message.IsBookmarked ? "is-bookmarked" : "")">
     <header class="msg-header">
         <div class="msg-header-left">
             <span class="msg-role-badge @RoleCssClass">@RoleDisplayName</span>
             <span class="msg-timestamp">@Message.TimestampUtc.ToLocalTime().ToString("HH:mm")</span>
+            @if (Message.EditedAtUtc.HasValue)
+            {
+                <span class="msg-edited-badge">@Strings.MessageEditedBadge</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(Message.ModelId))
+            {
+                <CoreChip Text="@(Path.IsPathFullyQualified(Message.ModelId) ? Path.GetFileNameWithoutExtension(Message.ModelId) : Message.ModelId)"
+                          Background="@AppColors.SurfaceStrong"
+                          TextColor="@AppColors.TextSecondary"
+                          PaddingX="@AppMeasures.Space.Px6"
+                          PaddingY="@AppMeasures.Space.Px2"
+                          FontSize="@AppMeasures.Font.XSmall" />
+            }
+            @if (!string.IsNullOrEmpty(timingLabel))
+            {
+                <span class="msg-timing-label">@timingLabel</span>
+            }
             @if (Message.IsStreaming)
             {
                 <div class="msg-streaming-badge">
@@ -18,108 +41,179 @@
             }
         </div>
 
-        <div class="msg-header-actions">
-            @if (!string.IsNullOrEmpty(Message.Content))
-            {
-                <CoreButton Appearance="ControlAppearance.Compact"
-                            CustomClass="msg-action-btn"
-                            title="@Strings.MessageCopy"
-                            OnClick="CopyMessageContentAsync">
-                    @(_copied ? Strings.LabelCopied : Strings.ButtonCopy)
+        @if (!Message.IsStreaming)
+        {
+            <div class="msg-header-actions">
+                <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@(Message.IsBookmarked ? "msg-action-btn is-star" : "msg-action-btn")" title="@Strings.MessageBookmarkTooltip" OnClick="ToggleBookmark">
+                    @(Message.IsBookmarked ? "★" : "☆")
                 </CoreButton>
-            }
-        </div>
+                <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageCollapseTooltip" OnClick="ToggleCollapse">
+                    @(Message.IsCollapsed ? "▸" : "▾")
+                </CoreButton>
+                @if (!string.IsNullOrEmpty(Message.Content))
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageCopy" OnClick="CopyMessageContentAsync">
+                        @(_copied ? Strings.LabelCopied : Strings.ButtonCopy)
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageQuoteToComposer" OnClick="QuoteToComposer">
+                        ↳ @Strings.MessageQuoteToComposer
+                    </CoreButton>
+                }
+                @if (!string.IsNullOrWhiteSpace(Message.ThinkingContent))
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageCopyThought" OnClick="CopyThoughtContentAsync">
+                        @(_copiedThought ? Strings.LabelCopied : Strings.MessageCopyThought)
+                    </CoreButton>
+                }
+                @if (!isReadOnly)
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageEdit" OnClick="BeginEdit">
+                        ✎
+                    </CoreButton>
+                }
+                @if (!IsAgentBusy && !isReadOnly && (Message.Role == ChatRole.User || Message.Role == ChatRole.Assistant))
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageRegenerate" OnClick="TriggerRegenerateAsync">
+                        ↺
+                    </CoreButton>
+                }
+                @if (IsLastAssistant && !IsAgentBusy && !isReadOnly)
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn is-accent" title="@Strings.MessageContinue" OnClick="TriggerContinueAsync">
+                        ▶ @Strings.MessageContinue
+                    </CoreButton>
+                }
+                <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageForkHere" OnClick="ForkHereAsync">
+                    ⑂
+                </CoreButton>
+                @if (!isReadOnly)
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" title="@Strings.MessageTrimBelow" OnClick="TrimBelow">
+                        ✂
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn is-danger" title="@Strings.MessageDelete" OnClick="DeleteSingle">
+                        🗑
+                    </CoreButton>
+                }
+            </div>
+        }
     </header>
 
-    @if (Message.Attachments.Count > 0)
+    @if (_isEditing)
     {
-        <div class="msg-attachments">
-            @foreach (AttachmentItem attachment in Message.Attachments)
-            {
-                @if (attachment.IsVisualImage && TryGetPreviewDataUri(attachment) is { Length: > 0 } dataUri)
+        <div class="msg-edit-box">
+            <CoreInput Multiline="true" AutoGrow="true" Rows="3" @bind-Value="_editDraft" CustomClass="msg-edit-input" />
+            <div class="msg-edit-actions">
+                @if (Message.Role == ChatRole.User && !IsAgentBusy)
                 {
-                    <div class="msg-image-frame" title="@attachment.FileName">
-                        <img class="msg-image-preview" src="@dataUri" alt="@attachment.FileName" />
-                        <span class="msg-image-caption">@attachment.FileName</span>
-                    </div>
+                    <PrimaryButton CustomClass="msg-edit-btn" OnClick="() => SubmitEditAsync(forkFirst: false)">@Strings.MessageSaveAndSend</PrimaryButton>
+                    <SecondaryButton CustomClass="msg-edit-btn" OnClick="() => SubmitEditAsync(forkFirst: true)">@Strings.MessageForkAndSend</SecondaryButton>
                 }
-                else
+                <SecondaryButton CustomClass="msg-edit-btn" OnClick="SaveEditInPlace">@Strings.MessageSaveTextOnly</SecondaryButton>
+                <CoreButton Appearance="ControlAppearance.Compact" CustomClass="msg-action-btn" OnClick="CancelEdit">@Strings.ButtonCancel</CoreButton>
+            </div>
+        </div>
+    }
+    else if (Message.IsCollapsed)
+    {
+        <div class="msg-collapsed-preview">@BuildCollapsedPreview()</div>
+    }
+    else
+    {
+        @if (Message.Attachments.Count > 0)
+        {
+            <div class="msg-attachments">
+                @foreach (AttachmentItem attachment in Message.Attachments)
                 {
-                    <CoreChip Text="@FormatAttachmentChipText(attachment)"
-                              Icon="@(attachment.IsVisualImage ? "🖼" : "📎")"
-                              Background="@AppColors.SurfaceStrong"
-                              TextColor="@AppColors.TextSecondary"
+                    @if (attachment.IsVisualImage && TryGetPreviewDataUri(attachment) is { Length: > 0 } dataUri)
+                    {
+                        <div class="msg-image-frame" title="@attachment.FileName">
+                            <img class="msg-image-preview" src="@dataUri" alt="@attachment.FileName" />
+                            <span class="msg-image-caption">@attachment.FileName</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <CoreChip Text="@FormatAttachmentChipText(attachment)"
+                                  Icon="@(attachment.IsVisualImage ? "🖼" : "📎")"
+                                  Background="@AppColors.SurfaceStrong"
+                                  TextColor="@AppColors.TextSecondary"
+                                  PaddingX="@AppMeasures.Space.Px8"
+                                  PaddingY="@AppMeasures.Space.Px4"
+                                  FontSize="@AppMeasures.Font.XSmall" />
+                    }
+                }
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Message.ThinkingContent))
+        {
+            <ThinkingBlock Content="@Message.ThinkingContent" IsStreaming="@Message.IsStreaming" />
+        }
+
+        @if (!string.IsNullOrEmpty(Message.Content))
+        {
+            @if (Message.Role == ChatRole.Assistant || Message.Role == ChatRole.System)
+            {
+                <MarkdownView Content="@Message.Content" />
+            }
+            else if (Message.Role == ChatRole.User || Message.ToolCalls.Count == 0)
+            {
+                <div class="msg-plain-text">@Message.Content</div>
+            }
+        }
+
+        @if (Message.ToolCalls.Count > 0)
+        {
+            <div class="msg-tool-list">
+                @foreach (ToolCallRecord call in Message.ToolCalls)
+                {
+                    <ToolExecutionCard @key="call.CallId"
+                                       ToolCall="call"
+                                       IsPendingApproval="@IsCallPendingApproval(call)"
+                                       OnApprove="OnApproveTool"
+                                       OnApproveAlways="OnApproveToolAlways"
+                                       OnDeny="OnDenyTool" />
+                }
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Message.ErrorMessage))
+        {
+            <div class="msg-error-banner">@Message.ErrorMessage</div>
+        }
+
+        @if (HasUsageMetrics)
+        {
+            <footer class="msg-footer">
+                <span class="msg-usage-text">
+                    @string.Format(Strings.MessageUsageFormat, Message.InputTokens, Message.OutputTokens)
+                </span>
+                @if (Message.CacheHitTokens > 0)
+                {
+                    <CoreChip Text="@($"KV: {string.Format(Strings.LabelTokensCount, Message.CacheHitTokens)}")"
+                              Background="@AppColors.SurfaceTintPrimary"
+                              TextColor="@AppColors.TextSuccess"
                               PaddingX="@AppMeasures.Space.Px8"
-                              PaddingY="@AppMeasures.Space.Px4"
+                              PaddingY="@AppMeasures.Space.Px2"
                               FontSize="@AppMeasures.Font.XSmall" />
                 }
-            }
-        </div>
-    }
-
-    @if (!string.IsNullOrWhiteSpace(Message.ThinkingContent))
-    {
-        <ThinkingBlock Content="@Message.ThinkingContent" IsStreaming="@Message.IsStreaming" />
-    }
-
-    @if (!string.IsNullOrEmpty(Message.Content))
-    {
-        @if (Message.Role == ChatRole.Assistant || Message.Role == ChatRole.System)
-        {
-            <MarkdownView Content="@Message.Content" />
+            </footer>
         }
-        else if (Message.Role == ChatRole.User)
-        {
-            <div class="msg-plain-text">@Message.Content</div>
-        }
-        else if (Message.ToolCalls.Count == 0)
-        {
-            <div class="msg-plain-text">@Message.Content</div>
-        }
-    }
-
-    @if (Message.ToolCalls.Count > 0)
-    {
-        <div class="msg-tool-list">
-            @foreach (ToolCallRecord call in Message.ToolCalls)
-            {
-                <ToolExecutionCard @key="call.CallId"
-                                   ToolCall="call"
-                                   IsPendingApproval="@IsCallPendingApproval(call)"
-                                   OnApprove="OnApproveTool"
-                                   OnApproveAlways="OnApproveToolAlways"
-                                   OnDeny="OnDenyTool" />
-            }
-        </div>
-    }
-
-    @if (!string.IsNullOrWhiteSpace(Message.ErrorMessage))
-    {
-        <div class="msg-error-banner">@Message.ErrorMessage</div>
-    }
-
-    @if (HasUsageMetrics)
-    {
-        <footer class="msg-footer">
-            <span class="msg-usage-text">
-                @string.Format(Strings.MessageUsageFormat, Message.InputTokens, Message.OutputTokens)
-            </span>
-            @if (Message.CacheHitTokens > 0)
-            {
-                <CoreChip Text="@($"KV: {string.Format(Strings.LabelTokensCount, Message.CacheHitTokens)}")"
-                          Background="@AppColors.SurfaceTintPrimary"
-                          TextColor="@AppColors.TextSuccess"
-                          PaddingX="@AppMeasures.Space.Px8"
-                          PaddingY="@AppMeasures.Space.Px2"
-                          FontSize="@AppMeasures.Font.XSmall" />
-            }
-        </footer>
     }
 </article>
 
 @code {
+    const int CollapsedPreviewLimit = 120;
+
     /// <summary>Gets or sets the transcript message to render.</summary>
     [Parameter, EditorRequired] public ChatMessage Message { get; set; } = default!;
+
+    /// <summary>Gets or sets whether an agent generation loop is currently active.</summary>
+    [Parameter] public bool IsAgentBusy { get; set; }
+
+    /// <summary>Gets or sets whether this card represents the final assistant message in the transcript.</summary>
+    [Parameter] public bool IsLastAssistant { get; set; }
 
     /// <summary>Gets or sets the call ID currently awaiting explicit user approval.</summary>
     [Parameter] public string? PendingApprovalCallId { get; set; }
@@ -133,8 +227,20 @@
     /// <summary>Raised when the user rejects a pending tool call.</summary>
     [Parameter] public EventCallback<ToolCallRecord> OnDenyTool { get; set; }
 
+    /// <summary>Raised when the user saves an edited user message and requests regeneration.</summary>
+    [Parameter] public EventCallback<(string MessageId, string NewContent, bool ForkFirst)> OnEditAndResubmit { get; set; }
+
+    /// <summary>Raised when the user requests regenerating from this message.</summary>
+    [Parameter] public EventCallback<string> OnRegenerate { get; set; }
+
+    /// <summary>Raised when the user requests continuing the last assistant response.</summary>
+    [Parameter] public EventCallback OnContinue { get; set; }
+
     readonly Dictionary<string, string> _previewCache = new(StringComparer.Ordinal);
     bool _copied;
+    bool _copiedThought;
+    bool _isEditing;
+    string _editDraft = string.Empty;
 
     bool HasUsageMetrics => Message.InputTokens > 0 || Message.OutputTokens > 0 || Message.CacheHitTokens > 0;
 
@@ -156,18 +262,33 @@
         _ => Strings.RoleAssistant
     };
 
+    string? BuildTimingLabel()
+    {
+        if (Message.ElapsedMs <= 0) return null;
+        double seconds = Message.ElapsedMs / 1000.0;
+        if (Message.OutputTokens > 0 && seconds > 0.01)
+        {
+            double tps = Message.OutputTokens / seconds;
+            return $"{seconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}s · {tps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} tok/s";
+        }
+
+        return $"{seconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}s";
+    }
+
+    string BuildCollapsedPreview()
+    {
+        string flat = (Message.Content ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (flat.Length == 0) return Strings.MessageCollapsedEmpty;
+        return flat.Length <= CollapsedPreviewLimit ? flat : $"{flat[..CollapsedPreviewLimit]}...";
+    }
+
     bool IsCallPendingApproval(ToolCallRecord call) =>
         call.Status == ToolExecutionStatus.PendingApproval ||
-        (!string.IsNullOrEmpty(PendingApprovalCallId) &&
-         string.Equals(call.CallId, PendingApprovalCallId, StringComparison.Ordinal));
+        (!string.IsNullOrEmpty(PendingApprovalCallId) && string.Equals(call.CallId, PendingApprovalCallId, StringComparison.Ordinal));
 
     string? TryGetPreviewDataUri(AttachmentItem item)
     {
-        if (_previewCache.TryGetValue(item.Id, out string? cached))
-        {
-            return cached;
-        }
-
+        if (_previewCache.TryGetValue(item.Id, out string? cached)) return cached;
         if (SessionAttachmentService.Shared.TryReadBase64Payload(item, out string base64, out string mime))
         {
             string uri = $"data:{mime};base64,{base64}";
@@ -179,12 +300,68 @@
         return null;
     }
 
-    static string FormatAttachmentChipText(AttachmentItem item)
+    static string FormatAttachmentChipText(AttachmentItem item) =>
+        item.StoragePath.StartsWith(AppConstants.EphemeralAttachmentPrefix, StringComparison.Ordinal)
+            ? $"{item.FileName} · {Strings.AttachmentEphemeralBadge}"
+            : item.FileName;
+
+    void ToggleBookmark()
     {
-        string suffix = item.StoragePath.StartsWith(AppConstants.EphemeralAttachmentPrefix, StringComparison.Ordinal)
-            ? $" · {Strings.AttachmentEphemeralBadge}"
-            : string.Empty;
-        return $"{item.FileName}{suffix}";
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session) AgentLoopService.Shared.ToggleMessageBookmark(session, Message.Id);
+    }
+
+    void ToggleCollapse()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session) AgentLoopService.Shared.ToggleMessageCollapsed(session, Message.Id);
+    }
+
+    void QuoteToComposer() => WorkspaceModalState.Shared.RequestComposerInsert(Message.Content);
+
+    void BeginEdit()
+    {
+        _editDraft = Message.Content;
+        _isEditing = true;
+    }
+
+    void CancelEdit()
+    {
+        _isEditing = false;
+        _editDraft = string.Empty;
+    }
+
+    void SaveEditInPlace()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session)
+            AgentLoopService.Shared.UpdateMessageTextInPlace(session, Message.Id, _editDraft);
+        _isEditing = false;
+    }
+
+    async Task SubmitEditAsync(bool forkFirst)
+    {
+        string draft = _editDraft;
+        _isEditing = false;
+        if (OnEditAndResubmit.HasDelegate) await OnEditAndResubmit.InvokeAsync((Message.Id, draft, forkFirst));
+    }
+
+    Task TriggerRegenerateAsync() => OnRegenerate.HasDelegate ? OnRegenerate.InvokeAsync(Message.Id) : Task.CompletedTask;
+    Task TriggerContinueAsync() => OnContinue.HasDelegate ? OnContinue.InvokeAsync() : Task.CompletedTask;
+
+    async Task ForkHereAsync()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session)
+            await HarnessWorkspaceStore.Shared.ForkSessionAsync(session.Id, Message.Id);
+    }
+
+    void TrimBelow()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session)
+            AgentLoopService.Shared.DeleteMessage(session, Message.Id, deleteSubsequent: true);
+    }
+
+    void DeleteSingle()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is { } session)
+            AgentLoopService.Shared.DeleteMessage(session, Message.Id, deleteSubsequent: false);
     }
 
     async Task CopyMessageContentAsync()
@@ -194,5 +371,14 @@
         StateHasChanged();
         await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
         _copied = false;
+    }
+
+    async Task CopyThoughtContentAsync()
+    {
+        await DesktopWindowBridge.WriteClipboardTextAsync(Message.ThinkingContent);
+        _copiedThought = true;
+        StateHasChanged();
+        await Task.Delay(UiConstants.Delays.CopiedFeedbackMs);
+        _copiedThought = false;
     }
 }

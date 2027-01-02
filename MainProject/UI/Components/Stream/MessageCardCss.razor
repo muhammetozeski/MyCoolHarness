@@ -4,6 +4,7 @@
     string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
     string primary = AppColors.Primary.ToRgbaHex(true);
     string accent = AppColors.Accent.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
     string error = AppColors.Error.ToRgbaHex(true);
     string surfaceUser = AppColors.SurfaceElevated.ToRgbaHex(true);
     string surfaceAssistant = AppColors.SurfaceNormal.ToRgbaHex(true);
@@ -45,17 +46,23 @@
         background: @surfaceSystem;
     }
 
+    .msg-card.is-bookmarked {
+        border-top-color: @warning;
+        border-right-color: @warning;
+    }
+
     .msg-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
     }
 
     .msg-header-left {
         display: flex;
         align-items: center;
-        gap: @(AppMeasures.Space.Px8)px;
+        gap: @(AppMeasures.Space.Px6)px;
         flex-wrap: wrap;
     }
 
@@ -78,9 +85,15 @@
         border: @(AppMeasures.Border.Thin)px solid @accent;
     }
 
-    .msg-timestamp {
+    .msg-timestamp,
+    .msg-edited-badge,
+    .msg-timing-label {
         font-size: @(AppMeasures.Font.XSmall)px;
         color: @textMuted;
+    }
+
+    .msg-timing-label {
+        font-family: @AppMeasures.Font.MonoStack;
     }
 
     .msg-streaming-badge {
@@ -95,11 +108,12 @@
         display: flex;
         align-items: center;
         gap: @(AppMeasures.Space.Px4)px;
+        flex-wrap: wrap;
     }
 
     .msg-action-btn {
         font-size: @(AppMeasures.Font.XSmall)px;
-        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px6)px;
         border-radius: @(AppMeasures.Radius.Px6)px;
         background: @controlBg;
         border: @(AppMeasures.Border.Thin)px solid @controlBorder;
@@ -109,6 +123,51 @@
     .msg-action-btn:hover {
         background: @controlHover;
         color: @textPrimary;
+    }
+
+    .msg-action-btn.is-star {
+        border-color: @warning;
+        color: @warning;
+    }
+
+    .msg-action-btn.is-accent {
+        border-color: @accent;
+        color: @textPrimary;
+    }
+
+    .msg-action-btn.is-danger:hover {
+        color: @textDanger;
+    }
+
+    .msg-edit-box {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px8)px;
+    }
+
+    .msg-edit-input {
+        width: @(AppMeasures.Percent.Full)%;
+    }
+
+    .msg-edit-actions {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-wrap: wrap;
+    }
+
+    .msg-edit-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px10)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+    }
+
+    .msg-collapsed-preview {
+        font-size: @(AppMeasures.Font.Small)px;
+        color: @textMuted;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .msg-attachments {

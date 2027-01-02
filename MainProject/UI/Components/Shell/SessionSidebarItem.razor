@@ -1,0 +1,250 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<SessionSidebarItemCss />
+
+<div class="sidebar-session-item @(IsActive ? "is-active" : "") @(Summary.IsLockedByPassword ? "is-locked" : "")">
+    @if (IsRenaming)
+    {
+        <div class="sidebar-rename-box">
+            <CoreInput Value="@RenameDraft"
+                       ValueChanged="OnRenameDraftChanged"
+                       IsGrouped="false"
+                       PreventDefaultKeys="@RenameBlockedKeys"
+                       OnKeyDown="HandleRenameKeyDown"
+                       CustomClass="sidebar-rename-input" />
+            <div class="sidebar-rename-actions">
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="sidebar-mini-btn"
+                            OnClick="OnCommitRename">
+                    @Strings.ButtonSave
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="sidebar-mini-btn"
+                            OnClick="OnCancelRename">
+                    @Strings.ButtonCancel
+                </CoreButton>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="sidebar-session-card" @ondblclick="HandleBeginRename">
+            <CoreButton Appearance="ControlAppearance.Bare"
+                        IsFullWidth="true"
+                        CustomClass="sidebar-session-select-btn"
+                        OnClick="HandleSelect">
+                <div class="sidebar-session-copy">
+                    <div class="sidebar-session-title-row">
+                        @if (Summary.IsPinned)
+                        {
+                            <span class="sidebar-status-icon" title="@Strings.SidebarPinTooltip">📌</span>
+                        }
+                        @if (Summary.IsFavorite)
+                        {
+                            <span class="sidebar-status-icon is-star" title="@Strings.SidebarFavoriteTooltip">★</span>
+                        }
+                        @if (Summary.IsReadOnly)
+                        {
+                            <span class="sidebar-status-icon" title="@Strings.SidebarReadOnlyIndicator">🔒</span>
+                        }
+                        @if (!string.IsNullOrEmpty(Summary.ParentSessionId))
+                        {
+                            <span class="sidebar-status-icon" title="@Strings.SidebarForkedIndicator">⑂</span>
+                        }
+                        <span class="sidebar-session-title">@FormatTitle(Summary)</span>
+                    </div>
+
+                    <div class="sidebar-session-meta">
+                        <span>@string.Format(Strings.SidebarMessageCount, Summary.VisibleMessageCount)</span>
+                        @if (Summary.TotalTokens > 0)
+                        {
+                            <CoreChip Text="@string.Format(Strings.SidebarTokenBadge, Summary.TotalTokens)"
+                                      Background="@AppColors.SurfaceStrong"
+                                      TextColor="@AppColors.TextSecondary"
+                                      PaddingX="@AppMeasures.Space.Px6"
+                                      PaddingY="@AppMeasures.Space.Px2"
+                                      FontSize="@AppMeasures.Font.XSmall" />
+                        }
+                        @if (Summary.IsEphemeral)
+                        {
+                            <CoreChip Text="@Strings.SidebarSessionEphemeral"
+                                      Background="@AppColors.SurfaceTintAccent"
+                                      TextColor="@AppColors.TextPrimary"
+                                      PaddingX="@AppMeasures.Space.Px6"
+                                      PaddingY="@AppMeasures.Space.Px2"
+                                      FontSize="@AppMeasures.Font.XSmall" />
+                        }
+                        @if (Summary.IsLockedByPassword)
+                        {
+                            <CoreChip Text="@Strings.SidebarSessionLocked"
+                                      Background="@AppColors.SurfaceStrong"
+                                      TextColor="@AppColors.TextWarning"
+                                      PaddingX="@AppMeasures.Space.Px6"
+                                      PaddingY="@AppMeasures.Space.Px2"
+                                      FontSize="@AppMeasures.Font.XSmall" />
+                        }
+                        @if (Summary.Tags is { Count: > 0 } tags)
+                        {
+                            @foreach (string tag in tags.Take(2))
+                            {
+                                <CoreChip Text="@tag"
+                                          Background="@AppColors.SurfaceTintPrimary"
+                                          TextColor="@AppColors.TextPrimary"
+                                          PaddingX="@AppMeasures.Space.Px6"
+                                          PaddingY="@AppMeasures.Space.Px2"
+                                          FontSize="@AppMeasures.Font.XSmall" />
+                            }
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(SearchSnippet))
+                    {
+                        <div class="sidebar-search-snippet" title="@SearchSnippet">@SearchSnippet</div>
+                    }
+                </div>
+            </CoreButton>
+
+            @if (!Summary.IsLockedByPassword)
+            {
+                @if (IsConfirmingDelete)
+                {
+                    <div class="sidebar-confirm-delete-row">
+                        <DangerButton CustomClass="sidebar-confirm-btn" OnClick="HandleConfirmDelete">
+                            @Strings.SidebarConfirmDelete
+                        </DangerButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="sidebar-mini-btn"
+                                    OnClick="OnCancelDelete">
+                            @Strings.ButtonCancel
+                        </CoreButton>
+                    </div>
+                }
+                else
+                {
+                    <div class="sidebar-row-actions">
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="@(Summary.IsPinned ? "sidebar-icon-action is-on" : "sidebar-icon-action")"
+                                    title="@Strings.SidebarPinTooltip"
+                                    aria-label="@Strings.SidebarPinTooltip"
+                                    OnClick="HandleTogglePin">
+                            📌
+                        </CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="@(Summary.IsFavorite ? "sidebar-icon-action is-star-on" : "sidebar-icon-action")"
+                                    title="@Strings.SidebarFavoriteTooltip"
+                                    aria-label="@Strings.SidebarFavoriteTooltip"
+                                    OnClick="HandleToggleFavorite">
+                            ★
+                        </CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="sidebar-icon-action"
+                                    title="@Strings.SidebarForkTooltip"
+                                    aria-label="@Strings.SidebarForkTooltip"
+                                    OnClick="HandleFork">
+                            ⑂
+                        </CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="@(Summary.IsArchived ? "sidebar-icon-action is-on" : "sidebar-icon-action")"
+                                    title="@Strings.SidebarArchiveTooltip"
+                                    aria-label="@Strings.SidebarArchiveTooltip"
+                                    OnClick="HandleToggleArchive">
+                            📦
+                        </CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="sidebar-icon-action"
+                                    title="@Strings.SidebarRenameTooltip"
+                                    aria-label="@Strings.SidebarRenameTooltip"
+                                    OnClick="HandleBeginRename">
+                            ✎
+                        </CoreButton>
+                        <CoreButton Appearance="ControlAppearance.Compact"
+                                    CustomClass="sidebar-icon-action is-danger"
+                                    title="@Strings.SidebarDeleteTooltip"
+                                    aria-label="@Strings.SidebarDeleteTooltip"
+                                    OnClick="HandleRequestDelete">
+                            🗑
+                        </CoreButton>
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    static readonly IReadOnlyList<string> RenameBlockedKeys = ["Enter", "Escape"];
+
+    /// <summary>Gets or sets the session summary rendered by this item.</summary>
+    [Parameter, EditorRequired] public SessionSummary Summary { get; set; } = default!;
+
+    /// <summary>Gets or sets whether this session is currently active.</summary>
+    [Parameter] public bool IsActive { get; set; }
+
+    /// <summary>Gets or sets whether inline rename mode is active for this session.</summary>
+    [Parameter] public bool IsRenaming { get; set; }
+
+    /// <summary>Gets or sets whether inline delete confirmation is active for this session.</summary>
+    [Parameter] public bool IsConfirmingDelete { get; set; }
+
+    /// <summary>Gets or sets the current rename draft value.</summary>
+    [Parameter] public string RenameDraft { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional full-text search snippet matching this session.</summary>
+    [Parameter] public string? SearchSnippet { get; set; }
+
+    /// <summary>Raised when the user selects this session.</summary>
+    [Parameter] public EventCallback<SessionSummary> OnSelect { get; set; }
+
+    /// <summary>Raised when the user initiates renaming.</summary>
+    [Parameter] public EventCallback<SessionSummary> OnBeginRename { get; set; }
+
+    /// <summary>Raised when the inline rename text changes.</summary>
+    [Parameter] public EventCallback<string> OnRenameDraftChanged { get; set; }
+
+    /// <summary>Raised when the user commits an inline rename.</summary>
+    [Parameter] public EventCallback OnCommitRename { get; set; }
+
+    /// <summary>Raised when the user cancels an inline rename.</summary>
+    [Parameter] public EventCallback OnCancelRename { get; set; }
+
+    /// <summary>Raised when the user requests deleting this session.</summary>
+    [Parameter] public EventCallback<string> OnRequestDelete { get; set; }
+
+    /// <summary>Raised when the user confirms deleting this session.</summary>
+    [Parameter] public EventCallback<string> OnConfirmDelete { get; set; }
+
+    /// <summary>Raised when the user cancels session deletion.</summary>
+    [Parameter] public EventCallback OnCancelDelete { get; set; }
+
+    /// <summary>Raised when the user forks this session.</summary>
+    [Parameter] public EventCallback<SessionSummary> OnFork { get; set; }
+
+    Task HandleSelect() => OnSelect.HasDelegate ? OnSelect.InvokeAsync(Summary) : Task.CompletedTask;
+    Task HandleBeginRename() => !Summary.IsLockedByPassword && OnBeginRename.HasDelegate ? OnBeginRename.InvokeAsync(Summary) : Task.CompletedTask;
+    Task HandleFork() => OnFork.HasDelegate ? OnFork.InvokeAsync(Summary) : Task.CompletedTask;
+    Task HandleRequestDelete() => OnRequestDelete.HasDelegate ? OnRequestDelete.InvokeAsync(Summary.Id) : Task.CompletedTask;
+    Task HandleConfirmDelete() => OnConfirmDelete.HasDelegate ? OnConfirmDelete.InvokeAsync(Summary.Id) : Task.CompletedTask;
+
+    void HandleTogglePin() => HarnessWorkspaceStore.Shared.ToggleSessionPin(Summary.Id);
+    void HandleToggleFavorite() => HarnessWorkspaceStore.Shared.ToggleSessionFavorite(Summary.Id);
+    void HandleToggleArchive() => HarnessWorkspaceStore.Shared.ToggleSessionArchive(Summary.Id);
+
+    Task HandleRenameKeyDown(KeyboardEventArgs args)
+    {
+        if (string.Equals(args.Key, "Enter", StringComparison.Ordinal))
+        {
+            return OnCommitRename.HasDelegate ? OnCommitRename.InvokeAsync() : Task.CompletedTask;
+        }
+
+        if (string.Equals(args.Key, "Escape", StringComparison.Ordinal))
+        {
+            return OnCancelRename.HasDelegate ? OnCancelRename.InvokeAsync() : Task.CompletedTask;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    static string FormatTitle(SessionSummary summary) =>
+        string.IsNullOrWhiteSpace(summary.Title) ? Strings.SessionUntitled : summary.Title;
+}

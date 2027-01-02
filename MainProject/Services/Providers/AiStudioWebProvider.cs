@@ -61,14 +61,12 @@ public sealed class AiStudioWebProvider : ILlmProvider
 
     /// <summary>Subscribes to bridge authentication and conversation URL events.</summary>
     public AiStudioWebProvider() { AiStudioBrowserBridge.StatusChanged += HandleBridgeStatusChanged; AiStudioBrowserBridge.SessionPromptUrlChanged += HandleSessionPromptUrlChanged; }
-
     /// <inheritdoc />
     public LlmProviderKind Kind => LlmProviderKind.AiStudioWeb;
     /// <inheritdoc />
     public string ProviderId => ProviderIdentifier;
     /// <inheritdoc />
     public string DisplayName => ProviderDisplayName;
-
     /// <summary>Validates that composer attachment chips increased by <paramref name="expectedCount"/> and uploading stopped.</summary>
     /// <param name="beforeCount">Attachment chip count recorded prior to upload.</param>
     /// <param name="afterCount">Attachment chip count observed after upload.</param>
@@ -78,7 +76,6 @@ public sealed class AiStudioWebProvider : ILlmProvider
     public static bool VerifyAttachmentUploadResult(int beforeCount, int afterCount, int expectedCount, bool spinnerCleared) =>
         beforeCount >= 0 && afterCount >= 0 && expectedCount >= 0 && spinnerCleared &&
         (expectedCount == 0 || afterCount >= beforeCount + expectedCount);
-
     /// <summary>Appends numbered multimodal attachment markers for verified uploaded images to <paramref name="promptText"/>.</summary>
     /// <param name="promptText">Base user prompt text.</param>
     /// <param name="uploadedImages">Images confirmed uploaded into the composer chip strip.</param>
@@ -91,14 +88,12 @@ public sealed class AiStudioWebProvider : ILlmProvider
             builder.Append(builder.Length > 0 ? "\n" : string.Empty).Append("[Attached multimodal image #").Append(i + 1).Append(": ").Append(uploadedImages[i].FileName).Append(']');
         return builder.ToString();
     }
-
     /// <summary>Serializes tool definitions as AI Studio-compatible JSON Schema declarations with lowercase types and no <c>additionalProperties</c>.</summary>
     /// <param name="tools">Tools to serialize.</param>
     /// <returns>JSON array string accepted by AI Studio's Code Editor dialog.</returns>
     public static string BuildSanitizedFunctionDeclarationsJson(IReadOnlyList<ToolDefinition> tools) =>
         GeminiPayloadCompiler.BuildToolsDeclaration(tools ?? [])["functionDeclarations"]?.ToJsonString(IndentedJson)
             ?? throw new InvalidOperationException("Compiled tool declarations are missing 'functionDeclarations'.");
-
     /// <inheritdoc />
     public async Task<ProviderConnectionStatus> GetStatusAsync(CancellationToken ct = default)
     {
@@ -111,7 +106,6 @@ public sealed class AiStudioWebProvider : ILlmProvider
             : status.IsAuthenticated ? "Connected to Google AI Studio" : "Sign in to Google AI Studio";
         return new ProviderConnectionStatus(Kind, status.IsInitialized && status.IsAuthenticated, isBusy, status.IsAuthenticated, summary, status.DiagnosticMessage, code);
     }
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(CancellationToken ct = default)
     {
@@ -120,10 +114,13 @@ public sealed class AiStudioWebProvider : ILlmProvider
         AiStudioBridgeStatus status = await AiStudioBrowserBridge.GetStatusAsync(sessionId, ct).WaitAsync(ct).ConfigureAwait(false);
         if (!status.IsInitialized || !status.IsAuthenticated) return fallback;
 
+        SessionRuntimeState state = _sessionStates.GetOrAdd(sessionId, static _ => new SessionRuntimeState());
         ModelListScriptResult? result;
+        await state.DomLock.WaitAsync(ct).WaitAsync(ct).ConfigureAwait(false);
         try { result = await EvaluateJsonAsync<ModelListScriptResult>(sessionId, AiStudioDomScripts.ListAvailableModelsJs, ct).ConfigureAwait(false); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log($"[AiStudioWeb] Model listing failed for session '{sessionId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); return fallback; }
+        finally { state.DomLock.Release(); }
         if (result?.Ok != true || result.Models is null || result.Models.Count == 0)
         {
             string reason = result is null ? "null_or_unparseable_result" : !result.Ok ? (result.Error ?? "script_returned_not_ok") : "empty_model_list";
@@ -133,15 +130,15 @@ public sealed class AiStudioWebProvider : ILlmProvider
         List<ModelDescriptor> models = [];
         foreach (ModelScriptItem item in result.Models)
         {
-            if (string.IsNullOrWhiteSpace(item.Id)) continue;
-            string id = item.Id.Trim();
+            string rawId = !string.IsNullOrWhiteSpace(item.Id) ? item.Id : (item.Subtitle ?? string.Empty);
+            if (string.IsNullOrWhiteSpace(rawId)) continue;
+            string id = rawId.Trim();
             bool isGemini4 = id.Contains("gemini-4", StringComparison.OrdinalIgnoreCase) || id.Contains("helium", StringComparison.OrdinalIgnoreCase);
             models.Add(new ModelDescriptor(id, string.IsNullOrWhiteSpace(item.Title) ? id : item.Title.Trim(), LlmProviderKind.AiStudioWeb, DefaultContextWindowTokens, isGemini4 ? Gemini4MaxOutputTokens : Gemini3MaxOutputTokens, true, true));
         }
         if (models.Count > 0) Volatile.Write(ref _cachedLiveModels, models);
         return models.Count > 0 ? models : fallback;
     }
-
     /// <inheritdoc />
     public Task SyncToolDeclarationsAsync(IReadOnlyList<ToolDefinition> tools, string sessionId, CancellationToken ct = default)
     {
@@ -150,13 +147,11 @@ public sealed class AiStudioWebProvider : ILlmProvider
         string declarationsJson = safeTools.Count == 0 ? EmptyDeclarationsJson : BuildSanitizedFunctionDeclarationsJson(safeTools);
         return SyncToolDeclarationsCoreAsync(safeTools.Count, declarationsJson, ComputeSha256Hex(declarationsJson), sessionId, ct);
     }
-
     /// <inheritdoc />
     public async IAsyncEnumerable<ProviderStreamEvent> StreamTurnAsync(ProviderTurnRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Session is null || string.IsNullOrWhiteSpace(request.Session.Id)) { yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: "Turn request session ID is missing."); yield break; }
-
         string sessionId = request.Session.Id;
         Volatile.Write(ref _lastActiveSessionId, sessionId);
         SessionRuntimeState state = _sessionStates.GetOrAdd(sessionId, static _ => new SessionRuntimeState());
@@ -173,7 +168,6 @@ public sealed class AiStudioWebProvider : ILlmProvider
                     ErrorMessage: string.IsNullOrWhiteSpace(bridge.DiagnosticMessage) ? "AI Studio window is not authenticated." : bridge.DiagnosticMessage);
                 yield break;
             }
-
             if (await PrepareTurnSurfaceAsync(request, state, ct).ConfigureAwait(false) is { } setupError) { yield return new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: setupError); yield break; }
             (ProviderStreamEvent? submitError, int baselineTurnCount, string? lastPromptSent) = await SubmitTurnInputAsync(request, state, ct).ConfigureAwait(false);
             if (submitError is not null) { yield return submitError; yield break; }
@@ -181,7 +175,6 @@ public sealed class AiStudioWebProvider : ILlmProvider
         }
         finally { Interlocked.Exchange(ref state.BusyFlag, 0); }
     }
-
     /// <inheritdoc />
     public async Task CancelActiveTurnAsync(string sessionId, CancellationToken ct = default)
     {
@@ -195,6 +188,13 @@ public sealed class AiStudioWebProvider : ILlmProvider
     {
         Volatile.Write(ref _lastActiveSessionId, sessionId);
         SessionRuntimeState state = _sessionStates.GetOrAdd(sessionId, static _ => new SessionRuntimeState());
+        await state.DomLock.WaitAsync(ct).WaitAsync(ct).ConfigureAwait(false);
+        try { await SyncToolDeclarationsUnlockedAsync(state, toolCount, declarationsJson, toolsHash, sessionId, ct).ConfigureAwait(false); }
+        finally { state.DomLock.Release(); }
+    }
+
+    static async Task SyncToolDeclarationsUnlockedAsync(SessionRuntimeState state, int toolCount, string declarationsJson, string toolsHash, string sessionId, CancellationToken ct)
+    {
         if (toolCount == 0)
         {
             BasicScriptResult? disableResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.DisableFunctionCallingJs, ct).ConfigureAwait(false);
@@ -214,91 +214,94 @@ public sealed class AiStudioWebProvider : ILlmProvider
 
     async Task<(ProviderStreamEvent? Error, int BaselineTurnCount, string? LastPromptSent)> SubmitTurnInputAsync(ProviderTurnRequest request, SessionRuntimeState state, CancellationToken ct)
     {
-        string sessionId = request.Session.Id;
-        List<ChatMessage> messages = request.Session.Messages ?? [];
-        int lastInputIndex = FindLastInputMessageIndex(messages);
-        ChatMessage? lastMessage = lastInputIndex >= 0 ? messages[lastInputIndex] : null;
-        if (lastMessage?.Role == ChatRole.Tool && state.HasPendingToolCards)
+        await state.DomLock.WaitAsync(ct).WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            (string responsesJson, List<AttachmentItem> omittedImages) = BuildToolResponsesJson(messages, lastInputIndex);
-            if (omittedImages.Count > 0)
+            string sessionId = request.Session.Id;
+            List<ChatMessage> messages = request.Session.Messages ?? [];
+            int lastInputIndex = FindLastInputMessageIndex(messages);
+            ChatMessage? lastMessage = lastInputIndex >= 0 ? messages[lastInputIndex] : null;
+            if (lastMessage?.Role == ChatRole.Tool && state.HasPendingToolCards)
             {
-                string warning = $"AI Studio Web function responses do not support embedded images; {omittedImages.Count} image(s) noted as omitted ({string.Join(", ", omittedImages.Select(static a => a.FileName))}).";
-                HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
-                Log($"[AiStudioWeb] {warning}", LogLevel.Warning, isRun: IsLogEnabled);
+                (string responsesJson, List<AttachmentItem> omittedImages) = BuildToolResponsesJson(messages, lastInputIndex);
+                if (omittedImages.Count > 0)
+                {
+                    string warning = $"AI Studio Web function responses do not support embedded images; {omittedImages.Count} image(s) noted as omitted ({string.Join(", ", omittedImages.Select(static a => a.FileName))}).";
+                    HarnessWorkspaceStore.Shared.LastStatusBanner = warning;
+                    Log($"[AiStudioWeb] {warning}", LogLevel.Warning, isRun: IsLogEnabled);
+                }
+                SubmitScriptResult? submit = await EvaluateJsonAsync<SubmitScriptResult>(sessionId, AiStudioStreamScripts.BuildSubmitFunctionResponsesScript(responsesJson), ct).ConfigureAwait(false);
+                if (submit?.Ok != true) return (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Failed submitting function response: {submit?.Error ?? "unknown_error"}"), 0, null);
+                state.HasPendingToolCards = false;
+                return (null, submit.TurnsCountBeforeSubmit, null);
             }
-            SubmitScriptResult? submit = await EvaluateJsonAsync<SubmitScriptResult>(sessionId, AiStudioStreamScripts.BuildSubmitFunctionResponsesScript(responsesJson), ct).ConfigureAwait(false);
-            if (submit?.Ok != true)
-                return (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Failed submitting function response: {submit?.Error ?? "unknown_error"}"), 0, null);
-            state.HasPendingToolCards = false;
-            return (null, submit.TurnsCountBeforeSubmit, null);
+
+            (bool uploadOk, string? uploadError, List<AttachmentItem> uploadedImages) = await UploadTurnAttachmentsAsync(sessionId, lastMessage?.Attachments, ct).ConfigureAwait(false);
+            if (!uploadOk) return (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.AttachmentUploadFailed, ErrorMessage: uploadError ?? "Attachment upload verification failed."), 0, null);
+
+            string promptSent = AppendAttachmentMarkers(lastMessage?.Content ?? string.Empty, uploadedImages);
+            SubmitScriptResult? sendResult = await EvaluateJsonAsync<SubmitScriptResult>(sessionId, AiStudioStreamScripts.BuildSendPromptScript(promptSent), ct).ConfigureAwait(false);
+            return sendResult?.Ok == true
+                ? (null, sendResult.TurnsCountBefore, promptSent)
+                : (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Failed sending prompt to AI Studio: {sendResult?.Error ?? "unknown_error"}"), 0, null);
         }
-
-        (bool uploadOk, string? uploadError, List<AttachmentItem> uploadedImages) = await UploadTurnAttachmentsAsync(sessionId, lastMessage?.Attachments, ct).ConfigureAwait(false);
-        if (!uploadOk)
-            return (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.AttachmentUploadFailed, ErrorMessage: uploadError ?? "Attachment upload verification failed."), 0, null);
-
-        string promptSent = AppendAttachmentMarkers(lastMessage?.Content ?? string.Empty, uploadedImages);
-        SubmitScriptResult? sendResult = await EvaluateJsonAsync<SubmitScriptResult>(sessionId, AiStudioStreamScripts.BuildSendPromptScript(promptSent), ct).ConfigureAwait(false);
-        return sendResult?.Ok == true
-            ? (null, sendResult.TurnsCountBefore, promptSent)
-            : (new ProviderStreamEvent(ProviderStreamEventKind.Error, ErrorCode: ProviderErrorCode.ProtocolError, ErrorMessage: $"Failed sending prompt to AI Studio: {sendResult?.Error ?? "unknown_error"}"), 0, null);
+        finally { state.DomLock.Release(); }
     }
 
     async Task<string?> PrepareTurnSurfaceAsync(ProviderTurnRequest request, SessionRuntimeState state, CancellationToken ct)
     {
         string sessionId = request.Session.Id;
         if (string.IsNullOrWhiteSpace(request.ActiveModelId)) return "Active AI Studio model ID is missing.";
-
-        BasicScriptResult? dismissResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.DismissBlockingOverlaysJs, ct).ConfigureAwait(false);
-        if (dismissResult?.Ok != true) return $"Failed to dismiss blocking AI Studio overlays: {dismissResult?.Error ?? "unknown_dom_error"}";
-
-        if (!string.Equals(state.LastModelId, request.ActiveModelId, StringComparison.OrdinalIgnoreCase))
-        {
-            BasicScriptResult? modelResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.BuildSelectModelScript(request.ActiveModelId), ct).ConfigureAwait(false);
-            if (modelResult?.Ok != true)
-            {
-                string errorDetail = modelResult?.Error ?? "model_selection_mismatch";
-                Log($"[AiStudioWeb] Model selection failed for '{request.ActiveModelId}': {errorDetail}", LogLevel.Warning, isRun: IsLogEnabled);
-                return $"Failed to select model '{request.ActiveModelId}' in AI Studio: {errorDetail}";
-            }
-            state.LastModelId = request.ActiveModelId;
-        }
-
-        string baseSystemPrompt = request.SystemPrompt ?? string.Empty;
-        string effectiveSystemPrompt = baseSystemPrompt.Contains(SingleToolCallRule, StringComparison.OrdinalIgnoreCase)
-            ? baseSystemPrompt
-            : string.IsNullOrWhiteSpace(baseSystemPrompt) ? SingleToolCallRule : $"{baseSystemPrompt.TrimEnd()}\n\n{SingleToolCallRule}";
-        if (!string.Equals(state.LastSystemPrompt, effectiveSystemPrompt, StringComparison.Ordinal))
-        {
-            BasicScriptResult? sysResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.BuildSetSystemInstructionsScript(effectiveSystemPrompt), ct).ConfigureAwait(false);
-            if (sysResult?.Ok != true) return $"Failed to apply system instructions in AI Studio: {sysResult?.Error ?? "system_instructions_failed"}";
-            state.LastSystemPrompt = effectiveSystemPrompt;
-        }
-
-        string? thinkingLevel = request.ThinkingLevel == ThinkingLevel.Off ? null : request.ThinkingLevel.ToString();
-        int? maxOutputTokens = request.MaxOutputTokens > 0 ? request.MaxOutputTokens : null;
-        string controlsJson = JsonSerializer.Serialize(new { thinkingLevel, maxOutputTokens, temperature = request.Temperature });
-        if (!string.Equals(state.LastControlsJson, controlsJson, StringComparison.Ordinal))
-        {
-            GenerationControlsResult? controlsResult = await EvaluateJsonAsync<GenerationControlsResult>(sessionId, AiStudioDomScripts.BuildApplyGenerationControlsScript(controlsJson), ct).ConfigureAwait(false);
-            if (ValidateGenerationControlsResult(controlsResult, thinkingLevel, maxOutputTokens) is { } controlsError) return controlsError;
-            if (controlsResult?.Warnings is { Count: > 0 })
-                Log($"[AiStudioWeb] Generation control notes: {string.Join(", ", controlsResult.Warnings)}", LogLevel.Info, isRun: IsLogEnabled);
-            state.LastControlsJson = controlsJson;
-        }
-
-        IReadOnlyList<ToolDefinition> tools = request.Tools ?? [];
+        await state.DomLock.WaitAsync(ct).WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            string declarationsJson = tools.Count == 0 ? EmptyDeclarationsJson : BuildSanitizedFunctionDeclarationsJson(tools);
-            string toolsHash = ComputeSha256Hex(declarationsJson);
-            if (!string.Equals(Volatile.Read(ref state.LastToolsHash), toolsHash, StringComparison.Ordinal))
-                await SyncToolDeclarationsCoreAsync(tools.Count, declarationsJson, toolsHash, sessionId, ct).ConfigureAwait(false);
+            BasicScriptResult? dismissResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.DismissBlockingOverlaysJs, ct).ConfigureAwait(false);
+            if (dismissResult?.Ok != true) return $"Failed to dismiss blocking AI Studio overlays: {dismissResult?.Error ?? "unknown_dom_error"}";
+            if (!string.Equals(state.LastModelId, request.ActiveModelId, StringComparison.OrdinalIgnoreCase))
+            {
+                BasicScriptResult? modelResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.BuildSelectModelScript(request.ActiveModelId), ct).ConfigureAwait(false);
+                if (modelResult?.Ok != true)
+                {
+                    string errorDetail = modelResult?.Error ?? "model_selection_mismatch";
+                    Log($"[AiStudioWeb] Model selection failed for '{request.ActiveModelId}': {errorDetail}", LogLevel.Warning, isRun: IsLogEnabled);
+                    return $"Failed to select model '{request.ActiveModelId}' in AI Studio: {errorDetail}";
+                }
+                state.LastModelId = request.ActiveModelId;
+            }
+            string baseSystemPrompt = request.SystemPrompt ?? string.Empty;
+            string effectiveSystemPrompt = baseSystemPrompt.Contains(SingleToolCallRule, StringComparison.OrdinalIgnoreCase)
+                ? baseSystemPrompt
+                : string.IsNullOrWhiteSpace(baseSystemPrompt) ? SingleToolCallRule : $"{baseSystemPrompt.TrimEnd()}\n\n{SingleToolCallRule}";
+            if (!string.Equals(state.LastSystemPrompt, effectiveSystemPrompt, StringComparison.Ordinal))
+            {
+                BasicScriptResult? sysResult = await EvaluateJsonAsync<BasicScriptResult>(sessionId, AiStudioDomScripts.BuildSetSystemInstructionsScript(effectiveSystemPrompt), ct).ConfigureAwait(false);
+                if (sysResult?.Ok != true) return $"Failed to apply system instructions in AI Studio: {sysResult?.Error ?? "system_instructions_failed"}";
+                state.LastSystemPrompt = effectiveSystemPrompt;
+            }
+            string? thinkingLevel = request.ThinkingLevel == ThinkingLevel.Off ? null : request.ThinkingLevel.ToString();
+            int? maxOutputTokens = request.MaxOutputTokens > 0 ? request.MaxOutputTokens : null;
+            string controlsJson = JsonSerializer.Serialize(new { thinkingLevel, maxOutputTokens, temperature = request.Temperature });
+            if (!string.Equals(state.LastControlsJson, controlsJson, StringComparison.Ordinal))
+            {
+                GenerationControlsResult? controlsResult = await EvaluateJsonAsync<GenerationControlsResult>(sessionId, AiStudioDomScripts.BuildApplyGenerationControlsScript(controlsJson), ct).ConfigureAwait(false);
+                if (ValidateGenerationControlsResult(controlsResult, thinkingLevel, maxOutputTokens) is { } controlsError) return controlsError;
+                if (controlsResult?.Warnings is { Count: > 0 })
+                    Log($"[AiStudioWeb] Generation control notes: {string.Join(", ", controlsResult.Warnings)}", LogLevel.Info, isRun: IsLogEnabled);
+                state.LastControlsJson = controlsJson;
+            }
+            IReadOnlyList<ToolDefinition> tools = request.Tools ?? [];
+            try
+            {
+                string declarationsJson = tools.Count == 0 ? EmptyDeclarationsJson : BuildSanitizedFunctionDeclarationsJson(tools);
+                string toolsHash = ComputeSha256Hex(declarationsJson);
+                if (!string.Equals(Volatile.Read(ref state.LastToolsHash), toolsHash, StringComparison.Ordinal))
+                    await SyncToolDeclarationsUnlockedAsync(state, tools.Count, declarationsJson, toolsHash, sessionId, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { return ex.Message; }
+            return null;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) { return ex.Message; }
-        return null;
+        finally { state.DomLock.Release(); }
     }
 
     async Task<(bool Succeeded, string? ErrorMessage, List<AttachmentItem> UploadedImages)> UploadTurnAttachmentsAsync(string sessionId, IReadOnlyList<AttachmentItem>? attachments, CancellationToken ct)
@@ -527,13 +530,13 @@ public sealed class AiStudioWebProvider : ILlmProvider
          errorText.Contains("429", StringComparison.OrdinalIgnoreCase) || errorText.Contains("too many requests", StringComparison.OrdinalIgnoreCase));
 
     sealed class RateLimitRetryException(ProviderStreamEvent rateLimitEvent) : Exception(rateLimitEvent.ErrorMessage ?? "Rate limited by AI Studio.") { public ProviderStreamEvent RateLimitEvent { get; } = rateLimitEvent; }
-    sealed class SessionRuntimeState { public int BusyFlag; public string? LastToolsHash; public bool HasPendingToolCards; public string? LastModelId; public string? LastSystemPrompt; public string? LastControlsJson; }
+    sealed class SessionRuntimeState { public readonly SemaphoreSlim DomLock = new(1, 1); public int BusyFlag; public string? LastToolsHash; public bool HasPendingToolCards; public string? LastModelId; public string? LastSystemPrompt; public string? LastControlsJson; }
     sealed record BasicScriptResult(bool Ok, string? Error);
     sealed record GenerationControlsResult(bool? Ok, string? Error, string? ThinkingLevel, string? MaxOutputTokens, string? Temperature, List<string>? Warnings = null);
     sealed record SubmitScriptResult(bool Ok, string? Error, int TurnsCountBefore, int TurnsCountBeforeSubmit);
     sealed record ChipCountResult(int Count, int AfterCount, bool SpinnerCleared, string? Error);
     sealed record UploadScriptResult(bool Ok, string? Method, int BeforeCount, int AfterCount, bool SpinnerCleared, string? Error);
-    sealed record ModelScriptItem(string? Id, string? Title, bool Selected);
+    sealed record ModelScriptItem(string? Id, string? Title, bool Selected, string? Subtitle = null);
     sealed record ModelListScriptResult(bool Ok, List<ModelScriptItem>? Models, string? Error = null);
     sealed record PendingCallItem(int TurnIndex, string? TurnId, string? Name, string? RawArgsText, string? ParseError);
     sealed record StreamSnapshotResult(string? Status, int TurnsCount, string? ThoughtText, string? AnswerMarkdown, int? TokenCount, List<PendingCallItem>? PendingCalls, string? ErrorText);

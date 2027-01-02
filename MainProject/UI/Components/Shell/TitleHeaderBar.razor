@@ -66,6 +66,28 @@
                         TextColor="@AppColors.TextPrimary"
                         Shadow="none"
                         CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderCommandPalette"
+                        title="@Strings.HeaderCommandPalette"
+                        OnClick="OpenSessionInspectorModal">
+                ⚡
+            </IconButton>
+
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
+                        aria-label="@Strings.HeaderPromptLibrary"
+                        title="@Strings.HeaderPromptLibrary"
+                        OnClick="OpenPromptLibraryModal">
+                📋
+            </IconButton>
+
+            <IconButton Size="@AppMeasures.Size.Px32"
+                        Background="@AppColors.Control"
+                        TextColor="@AppColors.TextPrimary"
+                        Shadow="none"
+                        CustomClass="title-icon-btn"
                         aria-label="@Strings.HeaderToolManager"
                         title="@Strings.HeaderToolManager"
                         OnClick="OpenToolManagerModal">
@@ -196,6 +218,10 @@
     Task HandleHeaderDoubleClick() => HandleToggleMaximize();
 
     void OpenRulesModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.RulesAndSkills, 0);
+
+    void OpenSessionInspectorModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.SessionInspector, 0);
+
+    void OpenPromptLibraryModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.PromptLibrary, 0);
 
     void OpenToolManagerModal() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.ToolManager, 0);
 

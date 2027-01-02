@@ -5,6 +5,8 @@
 <ChatStreamViewCss />
 
 <div class="chat-stream-shell">
+    <ChatStreamToolbar @bind-SearchQuery="_searchQuery" @bind-RoleFilter="_roleFilter" />
+
     @if (PendingApprovalCall is not null)
     {
         <div class="chat-approval-banner">
@@ -35,33 +37,29 @@
             }
             else
             {
-                HashSet<string> renderedToolCallIds = new(StringComparer.Ordinal);
-                foreach (ChatMessage message in Messages)
+                string? lastAssistantId = FindLastAssistantMessageId();
+                List<ChatMessage> displayMessages = BuildDisplayMessages();
+
+                @if (displayMessages.Count == 0)
                 {
-                    if (message.Role == ChatRole.Tool &&
-                        message.ToolCalls.Count > 0 &&
-                        message.ToolCalls.All(tc => !string.IsNullOrEmpty(tc.CallId) && renderedToolCallIds.Contains(tc.CallId)))
+                    <div class="chat-empty-hint">@Strings.ToolbarNoMatches</div>
+                }
+                else
+                {
+                    @foreach (ChatMessage message in displayMessages)
                     {
-                        if (message.Attachments.Count == 0)
-                        {
-                            continue;
-                        }
+                        <MessageCard @key="message.Id"
+                                     Message="message"
+                                     IsAgentBusy="@IsAgentBusy"
+                                     IsLastAssistant="@(lastAssistantId is not null && string.Equals(message.Id, lastAssistantId, StringComparison.Ordinal))"
+                                     PendingApprovalCallId="@PendingApprovalCall?.CallId"
+                                     OnApproveTool="OnApproveTool"
+                                     OnApproveToolAlways="OnApproveToolAlways"
+                                     OnDenyTool="OnDenyTool"
+                                     OnEditAndResubmit="OnEditAndResubmit"
+                                     OnRegenerate="OnRegenerate"
+                                     OnContinue="OnContinue" />
                     }
-
-                    foreach (ToolCallRecord tc in message.ToolCalls)
-                    {
-                        if (!string.IsNullOrEmpty(tc.CallId))
-                        {
-                            renderedToolCallIds.Add(tc.CallId);
-                        }
-                    }
-
-                    <MessageCard @key="message.Id"
-                                 Message="message"
-                                 PendingApprovalCallId="@PendingApprovalCall?.CallId"
-                                 OnApproveTool="OnApproveTool"
-                                 OnApproveToolAlways="OnApproveToolAlways"
-                                 OnDenyTool="OnDenyTool" />
                 }
             }
         </div>
@@ -108,11 +106,22 @@
     /// <summary>Raised when the user rejects a pending tool call.</summary>
     [Parameter] public EventCallback<ToolCallRecord> OnDenyTool { get; set; }
 
+    /// <summary>Raised when the user edits a message and asks to re-send (with optional fork).</summary>
+    [Parameter] public EventCallback<(string MessageId, string NewContent, bool ForkFirst)> OnEditAndResubmit { get; set; }
+
+    /// <summary>Raised when the user triggers regeneration from a specific message.</summary>
+    [Parameter] public EventCallback<string> OnRegenerate { get; set; }
+
+    /// <summary>Raised when the user triggers continuation of the latest assistant turn.</summary>
+    [Parameter] public EventCallback OnContinue { get; set; }
+
     bool _subscribed;
     bool _stickToBottom = true;
     bool _showJumpToBottom;
     int _lastMessageCount;
     int _lastTailSignature;
+    string _searchQuery = string.Empty;
+    string _roleFilter = "All";
 
     protected override void OnInitialized()
     {
@@ -141,21 +150,86 @@
         }
     }
 
-    int ComputeTailSignature()
+    string? FindLastAssistantMessageId()
     {
-        if (Messages.Count == 0)
+        for (int i = Messages.Count - 1; i >= 0; i--)
         {
-            return 0;
+            if (Messages[i].Role == ChatRole.Assistant)
+            {
+                return Messages[i].Id;
+            }
         }
 
+        return null;
+    }
+
+    List<ChatMessage> BuildDisplayMessages()
+    {
+        List<ChatMessage> result = [];
+        HashSet<string> renderedToolCallIds = new(StringComparer.Ordinal);
+        string needle = _searchQuery.Trim();
+
+        foreach (ChatMessage message in Messages)
+        {
+            if (message.Role == ChatRole.Tool &&
+                message.ToolCalls.Count > 0 &&
+                message.ToolCalls.All(tc => !string.IsNullOrEmpty(tc.CallId) && renderedToolCallIds.Contains(tc.CallId)) &&
+                message.Attachments.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (ToolCallRecord tc in message.ToolCalls)
+            {
+                if (!string.IsNullOrEmpty(tc.CallId))
+                {
+                    renderedToolCallIds.Add(tc.CallId);
+                }
+            }
+
+            if (!MatchesRoleFilter(message) || !MatchesSearch(message, needle))
+            {
+                continue;
+            }
+
+            result.Add(message);
+        }
+
+        return result;
+    }
+
+    bool MatchesRoleFilter(ChatMessage message) => _roleFilter switch
+    {
+        "User" => message.Role == ChatRole.User,
+        "Assistant" => message.Role == ChatRole.Assistant,
+        "Tools" => message.Role == ChatRole.Tool || message.ToolCalls.Count > 0,
+        "Bookmarked" => message.IsBookmarked,
+        _ => true
+    };
+
+    static bool MatchesSearch(ChatMessage message, string needle)
+    {
+        if (needle.Length == 0) return true;
+        if (message.Content.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
+        if (message.ThinkingContent.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrEmpty(message.ModelId) && message.ModelId.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (ToolCallRecord tc in message.ToolCalls)
+        {
+            if (tc.ToolName.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                tc.ResultSummary.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    int ComputeTailSignature()
+    {
+        if (Messages.Count == 0) return 0;
         ChatMessage last = Messages[^1];
-        return HashCode.Combine(
-            last.Id,
-            last.Content.Length,
-            last.ThinkingContent.Length,
-            last.ToolCalls.Count,
-            last.IsStreaming,
-            last.ToolCalls.LastOrDefault()?.Status);
+        return HashCode.Combine(last.Id, last.Content.Length, last.ThinkingContent.Length, last.ToolCalls.Count, last.IsStreaming, last.ToolCalls.LastOrDefault()?.Status);
     }
 
     async Task HandleScrollAsync()
@@ -189,31 +263,18 @@
 
     async Task ScrollBottomSafeAsync(bool smooth)
     {
-        try
-        {
-            await DomElement.ScrollToBottomAsync(smooth);
-        }
-        catch (Exception ex)
-        {
-            Log($"ChatStreamView scroll failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
-        }
+        try { await DomElement.ScrollToBottomAsync(smooth); }
+        catch (Exception ex) { Log($"ChatStreamView scroll failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled); }
     }
 
     Task InvokeApprove(ToolCallRecord call) => OnApproveTool.HasDelegate ? OnApproveTool.InvokeAsync(call) : Task.CompletedTask;
-
     Task InvokeApproveAlways(ToolCallRecord call) => OnApproveToolAlways.HasDelegate ? OnApproveToolAlways.InvokeAsync(call) : Task.CompletedTask;
-
     Task InvokeDeny(ToolCallRecord call) => OnDenyTool.HasDelegate ? OnDenyTool.InvokeAsync(call) : Task.CompletedTask;
-
     void HandleExternalStateChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
-        if (!_subscribed)
-        {
-            return;
-        }
-
+        if (!_subscribed) return;
         HarnessWorkspaceStore.Shared.StateChanged -= HandleExternalStateChanged;
         LocManager.LanguageChanged -= HandleExternalStateChanged;
         _subscribed = false;

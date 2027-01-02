@@ -1,0 +1,206 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Agent
+@using MyCoolHarness.MainProject.Services.Platform
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<ChatStreamToolbarCss />
+
+@if (HarnessWorkspaceStore.Shared.ActiveSession is { } session)
+{
+    SessionStatisticsSnapshot stats = HarnessWorkspaceStore.Shared.GetActiveSessionStatistics();
+    string statsText = string.Format(
+        Strings.ToolbarContextStats,
+        stats.EstimatedContextTokens,
+        stats.ContextUtilizationPercent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture),
+        stats.TotalCacheHitTokens);
+
+    <div class="stream-toolbar">
+        <div class="stream-toolbar-row">
+            <div class="stream-toolbar-left">
+                @if (!string.IsNullOrWhiteSpace(session.ParentSessionId))
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="stream-tb-btn is-accent"
+                                OnClick="() => JumpToParent(session.ParentSessionId)">
+                        ⑂ @Strings.ToolbarParentBranch
+                    </CoreButton>
+                }
+
+                @if (session.IsEphemeral)
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="stream-tb-btn is-accent"
+                                OnClick="PromoteEphemeralAsync">
+                        💾 @Strings.ToolbarPersistSession
+                    </CoreButton>
+                }
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="@(session.IsReadOnly ? "stream-tb-btn is-warning" : "stream-tb-btn")"
+                            title="@Strings.ToolbarReadOnlyToggle"
+                            aria-label="@Strings.ToolbarReadOnlyToggle"
+                            OnClick="() => ToggleReadOnly(session.Id)">
+                    @(session.IsReadOnly ? "🔒" : "🔓")
+                </CoreButton>
+
+                <CoreChip Text="@statsText"
+                          Background="@AppColors.SurfaceStrong"
+                          TextColor="@AppColors.TextSecondary"
+                          PaddingX="@AppMeasures.Space.Px8"
+                          PaddingY="@AppMeasures.Space.Px4"
+                          FontSize="@AppMeasures.Font.XSmall"
+                          CustomClass="stream-tb-stats-chip" />
+            </div>
+
+            <div class="stream-toolbar-right">
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="@(_showSearch ? "stream-tb-btn is-active" : "stream-tb-btn")"
+                            title="@Strings.ToolbarSearchToggle"
+                            aria-label="@Strings.ToolbarSearchToggle"
+                            OnClick="ToggleSearch">
+                    🔍
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="stream-tb-btn"
+                            title="@Strings.ToolbarFork"
+                            OnClick="() => ForkSessionAsync(session.Id)">
+                    ⑂ @Strings.ToolbarFork
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="stream-tb-btn"
+                            Disabled="@session.IsReadOnly"
+                            title="@Strings.ToolbarCompact"
+                            OnClick="CompactContext">
+                    🗜 @Strings.ToolbarCompact
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="stream-tb-btn"
+                            title="@Strings.ToolbarExport"
+                            OnClick="() => ExportSessionAsync(session)">
+                    📤 @Strings.ToolbarExport
+                </CoreButton>
+
+                <CoreButton Appearance="ControlAppearance.Compact"
+                            CustomClass="stream-tb-btn"
+                            title="@Strings.ToolbarNotes"
+                            OnClick="OpenNotesTab">
+                    📝 @Strings.ToolbarNotes
+                </CoreButton>
+
+                @if (_confirmClear)
+                {
+                    <DangerButton CustomClass="stream-tb-danger-btn" OnClick="() => ConfirmClearTranscript(session)">
+                        @Strings.ToolbarConfirmClear
+                    </DangerButton>
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="stream-tb-btn"
+                                OnClick="CancelClear">
+                        @Strings.ButtonCancel
+                    </CoreButton>
+                }
+                else
+                {
+                    <CoreButton Appearance="ControlAppearance.Compact"
+                                CustomClass="stream-tb-btn is-danger"
+                                Disabled="@session.IsReadOnly"
+                                title="@Strings.ToolbarClear"
+                                OnClick="RequestClear">
+                        🧹 @Strings.ToolbarClear
+                    </CoreButton>
+                }
+            </div>
+        </div>
+
+        @if (_showSearch || !string.IsNullOrEmpty(SearchQuery) || !string.Equals(RoleFilter, "All", StringComparison.Ordinal))
+        {
+            <div class="stream-toolbar-search-row">
+                <div class="stream-tb-search-box">
+                    <CoreInput Placeholder="@Strings.ToolbarSearchInChat"
+                               Icon="🔍"
+                               Value="@SearchQuery"
+                               ValueChanged="OnSearchQueryChanged"
+                               CustomClass="stream-tb-search-input" />
+                </div>
+
+                <div class="stream-tb-filter-pills">
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@RolePillClass("All")" OnClick='() => SelectRole("All")'>
+                        @Strings.ToolbarFilterAll
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@RolePillClass("User")" OnClick='() => SelectRole("User")'>
+                        @Strings.ToolbarFilterUser
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@RolePillClass("Assistant")" OnClick='() => SelectRole("Assistant")'>
+                        @Strings.ToolbarFilterAssistant
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@RolePillClass("Tools")" OnClick='() => SelectRole("Tools")'>
+                        @Strings.ToolbarFilterTools
+                    </CoreButton>
+                    <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@RolePillClass("Bookmarked")" OnClick='() => SelectRole("Bookmarked")'>
+                        ★ @Strings.ToolbarFilterBookmarked
+                    </CoreButton>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Gets or sets the active in-chat search text.</summary>
+    [Parameter] public string SearchQuery { get; set; } = string.Empty;
+
+    /// <summary>Raised when the in-chat search text changes.</summary>
+    [Parameter] public EventCallback<string> SearchQueryChanged { get; set; }
+
+    /// <summary>Gets or sets the active role/bookmark filter key (<c>All</c>, <c>User</c>, <c>Assistant</c>, <c>Tools</c>, or <c>Bookmarked</c>).</summary>
+    [Parameter] public string RoleFilter { get; set; } = "All";
+
+    /// <summary>Raised when the active role/bookmark filter changes.</summary>
+    [Parameter] public EventCallback<string> RoleFilterChanged { get; set; }
+
+    bool _showSearch;
+    bool _confirmClear;
+
+    string RolePillClass(string key) =>
+        string.Equals(RoleFilter, key, StringComparison.Ordinal) ? "stream-tb-pill is-active" : "stream-tb-pill";
+
+    void ToggleSearch() => _showSearch = !_showSearch;
+
+    Task OnSearchQueryChanged(string value) =>
+        SearchQueryChanged.HasDelegate ? SearchQueryChanged.InvokeAsync(value ?? string.Empty) : Task.CompletedTask;
+
+    Task SelectRole(string key) =>
+        RoleFilterChanged.HasDelegate ? RoleFilterChanged.InvokeAsync(key) : Task.CompletedTask;
+
+    static void JumpToParent(string parentSessionId) => HarnessWorkspaceStore.Shared.SelectSession(parentSessionId);
+
+    static Task PromoteEphemeralAsync() => HarnessWorkspaceStore.Shared.PromoteActiveEphemeralSessionAsync();
+
+    static void ToggleReadOnly(string sessionId) => HarnessWorkspaceStore.Shared.ToggleSessionReadOnly(sessionId);
+
+    static Task ForkSessionAsync(string sessionId) => HarnessWorkspaceStore.Shared.ForkSessionAsync(sessionId);
+
+    static void CompactContext() => _ = HarnessWorkspaceStore.Shared.CompactActiveSessionNow();
+
+    static async Task ExportSessionAsync(HarnessSession session)
+    {
+        string cleanMarkdown = SessionExportService.ExportToText(session, SessionExportFormat.CleanMarkdown);
+        await DesktopWindowBridge.WriteClipboardTextAsync(cleanMarkdown);
+        HarnessWorkspaceStore.Shared.LastStatusBanner = Strings.ToolbarExportCopied;
+        WorkspaceModalState.Shared.Open(WorkspaceModalKind.SessionInspector, 2);
+    }
+
+    static void OpenNotesTab() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.SessionInspector, 1);
+
+    void RequestClear() => _confirmClear = true;
+    void CancelClear() => _confirmClear = false;
+
+    void ConfirmClearTranscript(HarnessSession session)
+    {
+        _confirmClear = false;
+        AgentLoopService.Shared.ClearTranscript(session);
+    }
+}

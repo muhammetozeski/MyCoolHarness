@@ -197,12 +197,23 @@ internal sealed class DebugApiServer : IDisposable
         {
             ("GET", "/health") => WriteJsonAsync(context.Response, 200, new { ok = true, webViewReady = FramelessWindowHost.MainWebViewReady, pid = Environment.ProcessId }, ct),
             ("POST", "/dom/rect") => HandleDomRectAsync(context, ct),
+            ("POST", "/dom/eval") => HandleDomEvalAsync(context, ct),
             ("POST", "/input/click") => HandleClickAsync(context, ct),
             ("POST", "/input/key") => HandleKeyAsync(context, ct),
             ("POST", "/dom/scroll") => HandleScrollAsync(context, ct),
             ("POST", "/capture") => HandleCaptureAsync(context, ct),
             var (method, path) => WriteJsonAsync(context.Response, 404, new { ok = false, error = $"Unknown endpoint: {method} {path}" }, ct)
         };
+
+    static async Task HandleDomEvalAsync(HttpListenerContext context, CancellationToken ct)
+    {
+        using JsonDocument body = await ReadJsonBodyAsync(context.Request, ct);
+        string? expression = GetString(body.RootElement, "expression");
+        if (string.IsNullOrWhiteSpace(expression)) { await WriteJsonAsync(context.Response, 400, new { ok = false, error = "Specify 'expression'." }, ct); return; }
+        bool awaitPromise = GetBool(body.RootElement, "awaitPromise");
+        JsonElement? result = await EvaluateMainJsValueAsync(expression, awaitPromise, ct);
+        await WriteJsonAsync(context.Response, 200, new { ok = true, result }, ct);
+    }
 
     static async Task HandleDomRectAsync(HttpListenerContext context, CancellationToken ct)
     {
@@ -231,18 +242,48 @@ internal sealed class DebugApiServer : IDisposable
     static async Task HandleKeyAsync(HttpListenerContext context, CancellationToken ct)
     {
         using JsonDocument body = await ReadJsonBodyAsync(context.Request, ct);
+        bool clear = GetBool(body.RootElement, "clear");
         string? key = GetString(body.RootElement, "key"), text = GetString(body.RootElement, "text"), code = GetString(body.RootElement, "code");
-        if (!string.IsNullOrEmpty(text) && (string.IsNullOrEmpty(key) || text.Length > 1 || text.Any(static ch => ch > 127)))
+        if (clear)
+        {
+            const string clearActiveJs = """
+                (() => {
+                    const el = document.activeElement;
+                    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return false;
+                    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                    if (setter) setter.call(el, '');
+                    else el.value = '';
+                    el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                    return true;
+                })()
+                """;
+            _ = await EvaluateMainJsAsync(clearActiveJs, ct);
+        }
+
+        if (!string.IsNullOrEmpty(text))
         {
             _ = await CallMainCdpAsync("Input.insertText", JsonSerializer.Serialize(new { text }), ct);
-            if (!string.IsNullOrEmpty(key) && text.Length > 1) await DispatchSingleKeyAsync(key, code, null, ct);
-            await WriteJsonAsync(context.Response, 200, new { ok = true, mode = "insertText" }, ct);
+            if (!string.IsNullOrEmpty(key)) await DispatchSingleKeyAsync(key, code, null, ct);
+            await WriteJsonAsync(context.Response, 200, new { ok = true, mode = string.IsNullOrEmpty(key) ? "insertText" : "insertText+keyEvent", cleared = clear }, ct);
             return;
         }
-        string effectiveKey = !string.IsNullOrEmpty(key) ? key : (text ?? string.Empty);
-        if (string.IsNullOrEmpty(effectiveKey)) { await WriteJsonAsync(context.Response, 400, new { ok = false, error = "Specify 'key' or 'text'." }, ct); return; }
-        await DispatchSingleKeyAsync(effectiveKey, code, text, ct);
-        await WriteJsonAsync(context.Response, 200, new { ok = true, mode = "keyEvent" }, ct);
+
+        if (!string.IsNullOrEmpty(key))
+        {
+            await DispatchSingleKeyAsync(key, code, null, ct);
+            await WriteJsonAsync(context.Response, 200, new { ok = true, mode = "keyEvent", cleared = clear }, ct);
+            return;
+        }
+
+        if (clear)
+        {
+            await WriteJsonAsync(context.Response, 200, new { ok = true, mode = "clear", cleared = true }, ct);
+            return;
+        }
+
+        await WriteJsonAsync(context.Response, 400, new { ok = false, error = "Specify 'key', 'text', or 'clear'." }, ct);
     }
 
     static async Task HandleScrollAsync(HttpListenerContext context, CancellationToken ct)
@@ -329,13 +370,20 @@ internal sealed class DebugApiServer : IDisposable
 
     static async Task<string?> EvaluateMainJsAsync(string expression, CancellationToken ct)
     {
-        string responseJson = await CallMainCdpAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, awaitPromise = false, returnByValue = true, userGesture = true }), ct);
+        JsonElement? val = await EvaluateMainJsValueAsync(expression, false, ct);
+        if (val is null) return null;
+        return val.Value.ValueKind switch { JsonValueKind.String => val.Value.GetString(), JsonValueKind.Null or JsonValueKind.Undefined => null, _ => val.Value.GetRawText() };
+    }
+
+    static async Task<JsonElement?> EvaluateMainJsValueAsync(string expression, bool awaitPromise, CancellationToken ct)
+    {
+        string responseJson = await CallMainCdpAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, awaitPromise, returnByValue = true, userGesture = true }), ct);
         AiStudioCdpUploader.ThrowIfCdpError(responseJson, "Runtime.evaluate");
         using JsonDocument doc = JsonDocument.Parse(responseJson);
         if (AiStudioCdpUploader.TryGetCdpExceptionDetails(doc.RootElement, out string? exText))
             throw new InvalidOperationException($"CDP Runtime.evaluate exception: {exText}");
         if (!doc.RootElement.TryGetProperty("result", out JsonElement res) || !res.TryGetProperty("value", out JsonElement val)) return null;
-        return val.ValueKind switch { JsonValueKind.String => val.GetString(), JsonValueKind.Null or JsonValueKind.Undefined => null, _ => val.GetRawText() };
+        return val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : val.Clone();
     }
 
     static async Task<string> CallMainCdpAsync(string methodName, string parametersJson, CancellationToken ct)
@@ -364,6 +412,9 @@ internal sealed class DebugApiServer : IDisposable
 
     static string? GetString(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out JsonElement p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+
+    static bool GetBool(JsonElement root, string name) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out JsonElement p) && p.ValueKind == JsonValueKind.True;
 
     static double? GetDouble(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out JsonElement p) && p.ValueKind == JsonValueKind.Number && p.TryGetDouble(out double v) ? v : null;

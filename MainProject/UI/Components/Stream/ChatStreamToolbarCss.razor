@@ -1,0 +1,136 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Stream
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+    string surfaceSubtle = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textOnAccent = AppColors.TextOnAccent.ToRgbaHex(true);
+    string textDanger = AppColors.TextDanger.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string accent = AppColors.Accent.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
+}
+
+<style>
+    .stream-toolbar {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px14)px;
+        background: @surfaceSubtle;
+        border-bottom: @(AppMeasures.Border.Thin)px solid @border;
+        flex-shrink: 0;
+    }
+
+    .stream-toolbar-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+    }
+
+    .stream-toolbar-left,
+    .stream-toolbar-right {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+        flex-wrap: wrap;
+    }
+
+    .stream-tb-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+        white-space: nowrap;
+    }
+
+    .stream-tb-btn:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .stream-tb-btn.is-active {
+        background: @primary;
+        border-color: @primary;
+        color: @textOnAccent;
+    }
+
+    .stream-tb-btn.is-accent {
+        border-color: @accent;
+        color: @textPrimary;
+    }
+
+    .stream-tb-btn.is-warning {
+        border-color: @warning;
+        color: @warning;
+    }
+
+    .stream-tb-btn.is-danger:hover {
+        color: @textDanger;
+    }
+
+    .stream-tb-danger-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+    }
+
+    .stream-tb-stats-chip {
+        font-family: @AppMeasures.Font.MonoStack;
+        white-space: nowrap;
+    }
+
+    .stream-toolbar-search-row {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px8)px;
+        flex-wrap: wrap;
+        padding-top: @(AppMeasures.Space.Px4)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .stream-tb-search-box {
+        flex: 1 1 @(AppMeasures.Size.Px200)px;
+        min-width: @(AppMeasures.Size.Px180)px;
+    }
+
+    .stream-tb-search-input {
+        font-size: @(AppMeasures.Font.Small)px;
+    }
+
+    .stream-tb-filter-pills {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px4)px;
+        flex-wrap: wrap;
+    }
+
+    .stream-tb-pill {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Pill)px;
+        background: @surfaceStrong;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+    }
+
+    .stream-tb-pill:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .stream-tb-pill.is-active {
+        background: @primary;
+        border-color: @primary;
+        color: @textOnAccent;
+    }
+</style>

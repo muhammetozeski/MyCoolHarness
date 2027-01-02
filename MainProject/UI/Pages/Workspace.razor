@@ -39,7 +39,10 @@
                                 PendingApprovalCall="@_pendingApprovalCall"
                                 OnApproveTool="ApprovePendingOnce"
                                 OnApproveToolAlways="ApprovePendingAlways"
-                                OnDenyTool="DenyPending" />
+                                OnDenyTool="DenyPending"
+                                OnEditAndResubmit="HandleEditAndResubmitAsync"
+                                OnRegenerate="HandleRegenerateAsync"
+                                OnContinue="HandleContinueAsync" />
             }
             else
             {
@@ -112,6 +115,29 @@
             payload.Text,
             payload.Attachments,
             RequestToolApprovalAsync);
+    }
+
+    async Task HandleEditAndResubmitAsync((string MessageId, string NewContent, bool ForkFirst) request)
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is not { } session) return;
+        await AgentLoopService.Shared.EditAndResubmitAsync(
+            session,
+            request.MessageId,
+            request.NewContent,
+            request.ForkFirst,
+            RequestToolApprovalAsync);
+    }
+
+    async Task HandleRegenerateAsync(string messageId)
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is not { } session) return;
+        await AgentLoopService.Shared.RegenerateFromMessageAsync(session, messageId, RequestToolApprovalAsync);
+    }
+
+    async Task HandleContinueAsync()
+    {
+        if (HarnessWorkspaceStore.Shared.ActiveSession is not { } session) return;
+        await AgentLoopService.Shared.ContinueAssistantTurnAsync(session, RequestToolApprovalAsync);
     }
 
     Task<bool> RequestToolApprovalAsync(ToolCallRecord call)

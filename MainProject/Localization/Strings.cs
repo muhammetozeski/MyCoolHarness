@@ -720,4 +720,292 @@ public static class Strings
     public static string SettingsLlamaRestartServer = "Yeniden Başlat";
     /// <summary>Short onboarding status shown when AI Studio Web requires user sign-in.</summary>
     public static string OnboardingSignInRequired = "Oturum gerekli";
+
+    // Header command palette and prompt library buttons.
+    /// <summary>Tooltip and accessible label for the Command Palette &amp; Session Inspector button.</summary>
+    public static string HeaderCommandPalette = "Komut Paleti ve Oturum İnceleyici";
+    /// <summary>Tooltip and accessible label for the Prompt Templates Library button.</summary>
+    public static string HeaderPromptLibrary = "İstem Şablonları Kütüphanesi";
+
+    // Session sidebar filters, sorting, bulk actions, and row controls.
+    /// <summary>Sidebar filter tab showing active non-archived sessions.</summary>
+    public static string SidebarFilterActive = "Aktif";
+    /// <summary>Sidebar filter tab showing pinned or favorited sessions.</summary>
+    public static string SidebarFilterPinnedFav = "Sabit/Fav";
+    /// <summary>Sidebar filter tab showing archived sessions.</summary>
+    public static string SidebarFilterArchived = "Arşiv";
+    /// <summary>Sidebar filter tab showing RAM-only ephemeral sessions.</summary>
+    public static string SidebarFilterEphemeral = "RAM";
+    /// <summary>Sidebar filter tab showing all sessions.</summary>
+    public static string SidebarFilterAll = "Tümü";
+    /// <summary>Sort option ordering sessions by most recently updated first.</summary>
+    public static string SidebarSortUpdatedDesc = "Son Güncellenen";
+    /// <summary>Sort option ordering sessions by most recently created first.</summary>
+    public static string SidebarSortCreatedDesc = "Yeni Oluşturulan";
+    /// <summary>Sort option ordering sessions alphabetically by title.</summary>
+    public static string SidebarSortTitleAsc = "Başlık (A-Z)";
+    /// <summary>Sort option ordering sessions by message count descending.</summary>
+    public static string SidebarSortMessageCountDesc = "Mesaj Sayısı";
+    /// <summary>Sort option ordering sessions by total token count descending.</summary>
+    public static string SidebarSortTokensDesc = "Token Sayısı";
+    /// <summary>Toggle button tooltip filtering sidebar sessions to the active workspace folder.</summary>
+    public static string SidebarFilterCurrentWorkspace = "Yalnızca mevcut çalışma alanı";
+    /// <summary>Sidebar bulk button importing a JSON or Markdown transcript.</summary>
+    public static string SidebarImportSession = "İçe Aktar";
+    /// <summary>Sidebar bulk button deleting unlocked empty sessions.</summary>
+    public static string SidebarCleanEmpty = "Boşları Temizle";
+    /// <summary>Sidebar bulk button deleting unlocked archived sessions.</summary>
+    public static string SidebarPurgeArchive = "Arşivi Temizle";
+    /// <summary>Row button tooltip toggling session pin state.</summary>
+    public static string SidebarPinTooltip = "Sabitle / Kaldır";
+    /// <summary>Row button tooltip toggling session favorite state.</summary>
+    public static string SidebarFavoriteTooltip = "Favori / Kaldır";
+    /// <summary>Row button tooltip forking or duplicating a session.</summary>
+    public static string SidebarForkTooltip = "Çatalla / Kopyala";
+    /// <summary>Row button tooltip archiving or restoring a session.</summary>
+    public static string SidebarArchiveTooltip = "Arşivle / Çıkar";
+    /// <summary>Row button tooltip renaming a session.</summary>
+    public static string SidebarRenameTooltip = "Yeniden Adlandır";
+    /// <summary>Row button tooltip deleting a session.</summary>
+    public static string SidebarDeleteTooltip = "Oturumu Sil";
+    /// <summary>Inline confirmation button label confirming session deletion.</summary>
+    public static string SidebarConfirmDelete = "Sil";
+    /// <summary>Tooltip indicating a session was forked from a parent session.</summary>
+    public static string SidebarForkedIndicator = "Çatallanmış oturum";
+    /// <summary>Tooltip indicating a session is locked as read-only.</summary>
+    public static string SidebarReadOnlyIndicator = "Salt okunur oturum";
+    /// <summary>Compact token total badge format for sidebar sessions.</summary>
+    public static string SidebarTokenBadge = "{0} tok";
+
+    // Chat stream toolbar controls and diagnostics.
+    /// <summary>Chip button jumping to the parent branch of a forked session.</summary>
+    public static string ToolbarParentBranch = "Üst Dal";
+    /// <summary>Button promoting an ephemeral RAM session to persistent encrypted storage.</summary>
+    public static string ToolbarPersistSession = "Oturumu Kalıcı Yap";
+    /// <summary>Tooltip for the read-only lock toggle button.</summary>
+    public static string ToolbarReadOnlyToggle = "Salt okunur kilidini aç/kapat";
+    /// <summary>Formatted live context token, utilization percentage, and KV cache hit summary.</summary>
+    public static string ToolbarContextStats = "{0} tok (%{1}) · KV: {2}";
+    /// <summary>Placeholder for the in-chat message search box.</summary>
+    public static string ToolbarSearchInChat = "Sohbette ara...";
+    /// <summary>Tooltip for toggling the in-chat search bar.</summary>
+    public static string ToolbarSearchToggle = "Sohbette Ara";
+    /// <summary>In-chat filter pill showing all roles.</summary>
+    public static string ToolbarFilterAll = "Tümü";
+    /// <summary>In-chat filter pill showing user messages.</summary>
+    public static string ToolbarFilterUser = "Kullanıcı";
+    /// <summary>In-chat filter pill showing assistant messages.</summary>
+    public static string ToolbarFilterAssistant = "Asistan";
+    /// <summary>In-chat filter pill showing tool messages.</summary>
+    public static string ToolbarFilterTools = "Araçlar";
+    /// <summary>In-chat filter pill showing bookmarked messages.</summary>
+    public static string ToolbarFilterBookmarked = "Yer İmli";
+    /// <summary>Toolbar button forking the active session.</summary>
+    public static string ToolbarFork = "Çatalla";
+    /// <summary>Toolbar button compacting the active session context.</summary>
+    public static string ToolbarCompact = "Sıkıştır";
+    /// <summary>Toolbar button exporting or copying the active session.</summary>
+    public static string ToolbarExport = "Dışa Aktar";
+    /// <summary>Toolbar button opening session notes and prompt override.</summary>
+    public static string ToolbarNotes = "Notlar";
+    /// <summary>Toolbar button clearing the active transcript.</summary>
+    public static string ToolbarClear = "Temizle";
+    /// <summary>Second-click confirmation label before clearing the active transcript.</summary>
+    public static string ToolbarConfirmClear = "Temizlemeyi Onayla";
+    /// <summary>Empty state message when in-chat search or role filter hides all messages.</summary>
+    public static string ToolbarNoMatches = "Filtreyle eşleşen mesaj yok.";
+    /// <summary>Status banner confirming Clean Markdown copy to clipboard.</summary>
+    public static string ToolbarExportCopied = "Temiz Markdown panoya kopyalandı.";
+
+    // Message card metadata and actions.
+    /// <summary>Small badge indicating a message was edited.</summary>
+    public static string MessageEditedBadge = "(düzenlendi)";
+    /// <summary>Tooltip toggling bookmark state on a message.</summary>
+    public static string MessageBookmarkTooltip = "Yer İmi Ekle / Kaldır";
+    /// <summary>Tooltip toggling collapsed state on a message card.</summary>
+    public static string MessageCollapseTooltip = "Daralt / Genişlet";
+    /// <summary>Button copying the reasoning trace of a message.</summary>
+    public static string MessageCopyThought = "Düşünceyi Kopyala";
+    /// <summary>Button pushing message text into the composer.</summary>
+    public static string MessageQuoteToComposer = "Alıntıla";
+    /// <summary>Button entering inline edit mode for a message.</summary>
+    public static string MessageEdit = "Düzenle";
+    /// <summary>Button saving edited user message and regenerating in place.</summary>
+    public static string MessageSaveAndSend = "Kaydet ve Gönder";
+    /// <summary>Button forking the session at the edited message and regenerating.</summary>
+    public static string MessageForkAndSend = "Çatalla ve Gönder";
+    /// <summary>Button saving edited message text without re-sending to the model.</summary>
+    public static string MessageSaveTextOnly = "Yalnızca Metni Kaydet";
+    /// <summary>Button asking the assistant to continue its last response.</summary>
+    public static string MessageContinue = "Devam Et";
+    /// <summary>Button forking the session up to this message.</summary>
+    public static string MessageForkHere = "Buradan Çatalla";
+    /// <summary>Button deleting this message and all subsequent messages.</summary>
+    public static string MessageTrimBelow = "Altını Kes";
+    /// <summary>Button deleting only this message.</summary>
+    public static string MessageDelete = "Mesajı Sil";
+    /// <summary>Fallback single-line preview for collapsed messages with empty text.</summary>
+    public static string MessageCollapsedEmpty = "(Daraltılmış mesaj)";
+
+    // Composer and Local GGUF additions.
+    /// <summary>Composer toolbar button opening the Prompt Templates Library.</summary>
+    public static string ComposerTemplates = "Şablonlar";
+    /// <summary>Status notice after running the /export slash command.</summary>
+    public static string ComposerSlashExportNotice = "Oturum Temiz Markdown olarak panoya kopyalandı.";
+    /// <summary>Label for the discovered llama-server engine selector.</summary>
+    public static string SettingsLlamaDetectedEngines = "Algılanan Motorlar";
+    /// <summary>Fallback select option for manually entered llama-server path.</summary>
+    public static string SettingsLlamaEngineCustom = "Özel / Manuel Yol";
+
+    // Prompt Library modal.
+    /// <summary>Title of the Prompt Templates Library modal.</summary>
+    public static string PromptLibTitle = "İstem Şablonları Kütüphanesi";
+    /// <summary>Search placeholder inside the Prompt Templates Library modal.</summary>
+    public static string PromptLibSearchPlaceholder = "Şablonlarda ara...";
+    /// <summary>Category filter option displaying all template categories.</summary>
+    public static string PromptLibAllCategories = "Tüm Kategoriler";
+    /// <summary>Button opening the new custom prompt template editor.</summary>
+    public static string PromptLibNewTemplate = "Yeni Özel Şablon";
+    /// <summary>Heading when editing an existing custom prompt template.</summary>
+    public static string PromptLibEditTemplate = "Özel Şablonu Düzenle";
+    /// <summary>Field label for custom template title.</summary>
+    public static string PromptLibFieldTitle = "Başlık";
+    /// <summary>Field label for custom template category.</summary>
+    public static string PromptLibFieldCategory = "Kategori";
+    /// <summary>Field label for custom template content and supported placeholders.</summary>
+    public static string PromptLibFieldContent = "İstem İçeriği ({workspace}, {date}, {time}, {session})";
+    /// <summary>Button expanding a template and inserting it into the composer.</summary>
+    public static string PromptLibInsertComposer = "Yazıcıya Ekle";
+    /// <summary>Chip label marking built-in templates.</summary>
+    public static string PromptLibBuiltInBadge = "Yerleşik";
+    /// <summary>Chip label marking user-authored custom templates.</summary>
+    public static string PromptLibCustomBadge = "Özel";
+    /// <summary>Empty state message when no templates match the filter.</summary>
+    public static string PromptLibEmpty = "Eşleşen şablon bulunamadı.";
+    /// <summary>Confirmation notice after saving a custom prompt template.</summary>
+    public static string PromptLibSavedNotice = "Şablon kaydedildi: {0}";
+    /// <summary>Confirmation notice after deleting a custom prompt template.</summary>
+    public static string PromptLibDeletedNotice = "Şablon silindi.";
+    /// <summary>Validation error when template title or content is empty.</summary>
+    public static string PromptLibRequiredError = "Başlık ve içerik boş bırakılamaz.";
+
+    // Command Palette and Session Inspector modal.
+    /// <summary>Title of the Command Palette &amp; Session Inspector modal.</summary>
+    public static string PaletteModalTitle = "Komut Paleti ve Oturum İnceleyici";
+    /// <summary>First tab label for instant workspace commands.</summary>
+    public static string PaletteTabCommands = "Komut Paleti";
+    /// <summary>Second tab label for session notes, tags, and prompt override.</summary>
+    public static string PaletteTabNotesPrompt = "Notlar, Etiketler ve İstem";
+    /// <summary>Third tab label for session statistics, export, and import.</summary>
+    public static string PaletteTabStatsExport = "İstatistik ve Dışa/İçe Aktar";
+    /// <summary>Search placeholder inside the Command Palette tab.</summary>
+    public static string PaletteSearchPlaceholder = "Komut ara...";
+    /// <summary>Empty state when no command matches the search text.</summary>
+    public static string PaletteNoCommands = "Eşleşen komut bulunamadı.";
+    /// <summary>Button executing a command palette entry.</summary>
+    public static string PaletteRunCommand = "Çalıştır";
+    /// <summary>Command label creating a new standard session.</summary>
+    public static string PaletteCmdNewChat = "Yeni Sohbet Oluştur";
+    /// <summary>Command label creating a new RAM-only ephemeral session.</summary>
+    public static string PaletteCmdNewRamChat = "Yeni Geçici (RAM) Sohbet Oluştur";
+    /// <summary>Command label forking the active session.</summary>
+    public static string PaletteCmdForkChat = "Aktif Sohbeti Çatalla";
+    /// <summary>Command label compacting the active session context immediately.</summary>
+    public static string PaletteCmdCompactContext = "Bağlamı Şimdi Sıkıştır";
+    /// <summary>Command label toggling pin state on the active session.</summary>
+    public static string PaletteCmdTogglePin = "Oturum Sabitlemeyi Aç/Kapat";
+    /// <summary>Command label toggling favorite state on the active session.</summary>
+    public static string PaletteCmdToggleFavorite = "Oturum Favorisini Aç/Kapat";
+    /// <summary>Command label toggling archive state on the active session.</summary>
+    public static string PaletteCmdToggleArchive = "Oturum Arşivini Aç/Kapat";
+    /// <summary>Command label toggling read-only lock on the active session.</summary>
+    public static string PaletteCmdToggleReadOnly = "Salt Okunur Kilidini Aç/Kapat";
+    /// <summary>Command label promoting an active RAM session to persistent encrypted storage.</summary>
+    public static string PaletteCmdPromoteRam = "RAM Oturumunu Kalıcı Yap";
+    /// <summary>Command label deleting unlocked empty sessions.</summary>
+    public static string PaletteCmdCleanEmpty = "Boş Oturumları Temizle";
+    /// <summary>Command label switching theme to Studio Obsidian (dark).</summary>
+    public static string PaletteCmdThemeDark = "Tema: Studio Obsidian (Koyu)";
+    /// <summary>Command label switching theme to Studio Alabaster (light).</summary>
+    public static string PaletteCmdThemeLight = "Tema: Studio Alabaster (Açık)";
+    /// <summary>Command label switching UI language to Turkish.</summary>
+    public static string PaletteCmdLangTr = "Dil: Türkçe";
+    /// <summary>Command label switching UI language to English.</summary>
+    public static string PaletteCmdLangEn = "Dil: İngilizce";
+    /// <summary>Command label switching provider to AI Studio Web.</summary>
+    public static string PaletteCmdProviderAiStudio = "Sağlayıcı: AI Studio Web";
+    /// <summary>Command label switching provider to Gemini API.</summary>
+    public static string PaletteCmdProviderGeminiApi = "Sağlayıcı: Gemini API";
+    /// <summary>Command label switching provider to Local GGUF.</summary>
+    public static string PaletteCmdProviderLlamaCpp = "Sağlayıcı: Yerel GGUF (llama.cpp)";
+    /// <summary>Command label opening the Rules &amp; Skills modal.</summary>
+    public static string PaletteCmdOpenRules = "Kurallar ve Yetenekler Penceresini Aç";
+    /// <summary>Command label opening the Skill Catalog tab.</summary>
+    public static string PaletteCmdOpenSkills = "Yetenek Kataloğunu Aç";
+    /// <summary>Command label opening the Tool Manager modal.</summary>
+    public static string PaletteCmdOpenTools = "Araç Yöneticisini Aç";
+    /// <summary>Command label opening the Process Monitor modal.</summary>
+    public static string PaletteCmdOpenProcesses = "İşlem İzleyiciyi Aç";
+    /// <summary>Command label opening the Prompt Templates Library modal.</summary>
+    public static string PaletteCmdOpenTemplates = "İstem Şablonları Kütüphanesini Aç";
+    /// <summary>Command label copying the active session as Clean Markdown.</summary>
+    public static string PaletteCmdCopyCleanMd = "Aktif Oturumu Temiz Markdown Kopyala";
+    /// <summary>Empty state message when no active session exists in the Session Inspector.</summary>
+    public static string InspectorNoActiveSession = "İncelenecek aktif oturum yok.";
+    /// <summary>Field label for session organizational tags.</summary>
+    public static string InspectorTagsLabel = "Etiketler (virgül veya | ile ayırın)";
+    /// <summary>Placeholder for session tags input.</summary>
+    public static string InspectorTagsPlaceholder = "ör. mimari, hata-ayiklama, oncelikli";
+    /// <summary>Field label for session scratchpad notes.</summary>
+    public static string InspectorNotesLabel = "Oturum Notları (canlı bağlama enjekte edilir)";
+    /// <summary>Placeholder for session scratchpad notes.</summary>
+    public static string InspectorNotesPlaceholder = "Bu oturuma özel kararları ve notları buraya yazın...";
+    /// <summary>Field label for per-session custom system prompt override.</summary>
+    public static string InspectorCustomPromptLabel = "Oturuma Özel Sistem İstemi Eki";
+    /// <summary>Placeholder for per-session custom system prompt override.</summary>
+    public static string InspectorCustomPromptPlaceholder = "Genel sistem istemine bu oturum için eklenecek ek talimatlar...";
+    /// <summary>Confirmation message after saving session notes, tags, and prompt override.</summary>
+    public static string InspectorSavedNotice = "Oturum notları, etiketleri ve istem ayarları kaydedildi.";
+    /// <summary>Statistic card label for user turn count.</summary>
+    public static string InspectorStatUserTurns = "Kullanıcı Turu";
+    /// <summary>Statistic card label for assistant turn count.</summary>
+    public static string InspectorStatAssistantTurns = "Asistan Turu";
+    /// <summary>Statistic card label for tool call counts.</summary>
+    public static string InspectorStatToolCalls = "Araç Çağrısı";
+    /// <summary>Statistic card label for bookmarked message count.</summary>
+    public static string InspectorStatBookmarks = "Yer İmli Mesaj";
+    /// <summary>Statistic card label for total input tokens.</summary>
+    public static string InspectorStatInputTokens = "Girdi Tokenı";
+    /// <summary>Statistic card label for total output tokens.</summary>
+    public static string InspectorStatOutputTokens = "Çıktı Tokenı";
+    /// <summary>Statistic card label for total KV cache hit tokens.</summary>
+    public static string InspectorStatCacheTokens = "KV Önbellek";
+    /// <summary>Statistic card label for estimated context window utilization.</summary>
+    public static string InspectorStatContextUsage = "Bağlam Kullanımı";
+    /// <summary>Statistic card label for total generation latency.</summary>
+    public static string InspectorStatElapsed = "Toplam Süre";
+    /// <summary>Section title for session export and import controls.</summary>
+    public static string InspectorExportTitle = "Dışa Aktar ve İçe Aktar";
+    /// <summary>Export format label for Full Markdown.</summary>
+    public static string InspectorFormatFullMd = "Tam Markdown (.md)";
+    /// <summary>Export format label for Clean Markdown.</summary>
+    public static string InspectorFormatCleanMd = "Temiz Markdown (.md)";
+    /// <summary>Export format label for JSON.</summary>
+    public static string InspectorFormatJson = "Tam JSON (.json)";
+    /// <summary>Export format label for standalone HTML.</summary>
+    public static string InspectorFormatHtml = "Bağımsız HTML (.html)";
+    /// <summary>Button copying exported format text to clipboard.</summary>
+    public static string InspectorCopyAction = "Panoya Kopyala";
+    /// <summary>Button writing exported format text to a file.</summary>
+    public static string InspectorExportFileAction = "Dosyaya Kaydet";
+    /// <summary>Confirmation notice after exporting a session to disk.</summary>
+    public static string InspectorExportedNotice = "Dışa aktarıldı: {0}";
+    /// <summary>Confirmation notice after copying an exported format to the clipboard.</summary>
+    public static string InspectorCopiedNotice = "{0} panoya kopyalandı.";
+    /// <summary>Button importing a JSON or Markdown session transcript.</summary>
+    public static string InspectorImportBtn = "Oturum İçe Aktar (.json / .md)";
+    /// <summary>Confirmation notice after importing a session file.</summary>
+    public static string InspectorImportedNotice = "Oturum içe aktarıldı: {0}";
+    /// <summary>Fallback error message when export or import fails without an exception message.</summary>
+    public static string InspectorOperationFailed = "İşlem başarısız oldu.";
 }

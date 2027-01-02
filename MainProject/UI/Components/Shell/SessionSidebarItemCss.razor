@@ -1,0 +1,109 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Shell
+
+@{
+    string border = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string textDanger = AppColors.TextDanger.ToRgbaHex(true);
+    string warning = AppColors.Warning.ToRgbaHex(true);
+    string primary = AppColors.Primary.ToRgbaHex(true);
+    string controlBg = AppColors.Control.ToRgbaHex(true);
+    string controlHover = AppColors.ControlHover.ToRgbaHex(true);
+    string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
+    string surfaceStrong = AppColors.SurfaceStrong.ToRgbaHex(true);
+}
+
+<style>
+    .sidebar-session-card {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px8)px;
+    }
+
+    .sidebar-session-title-row {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px4)px;
+        min-width: 0;
+    }
+
+    .sidebar-status-icon {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        flex-shrink: 0;
+        color: @textSecondary;
+    }
+
+    .sidebar-status-icon.is-star {
+        color: @warning;
+    }
+
+    .sidebar-search-snippet {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textSecondary;
+        background: @surfaceStrong;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px6)px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .sidebar-row-actions {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px4)px;
+        padding-top: @(AppMeasures.Space.Px2)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+        flex-wrap: wrap;
+    }
+
+    .sidebar-icon-action {
+        width: @(AppMeasures.Size.Px24)px;
+        height: @(AppMeasures.Size.Px22)px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textMuted;
+    }
+
+    .sidebar-icon-action:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .sidebar-icon-action.is-on {
+        border-color: @primary;
+        color: @textPrimary;
+    }
+
+    .sidebar-icon-action.is-star-on {
+        border-color: @warning;
+        color: @warning;
+    }
+
+    .sidebar-icon-action.is-danger:hover {
+        color: @textDanger;
+    }
+
+    .sidebar-confirm-delete-row {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding-top: @(AppMeasures.Space.Px4)px;
+        border-top: @(AppMeasures.Border.Thin)px solid @border;
+    }
+
+    .sidebar-confirm-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px4)px @(AppMeasures.Space.Px8)px;
+        border-radius: @(AppMeasures.Radius.Px4)px;
+    }
+</style>

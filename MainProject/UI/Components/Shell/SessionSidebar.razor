@@ -1,8 +1,14 @@
 @namespace MyCoolHarness.MainProject.UI.Components.Shell
 @inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Platform
 @using MyCoolHarness.MainProject.Services.Transcript
 
 <SessionSidebarCss />
+
+@{
+    IReadOnlyList<SessionSummary> visibleSessions = GetFilteredSessions();
+    Dictionary<string, string>? snippetMap = BuildSnippetMap();
+}
 
 <aside class="session-sidebar @(IsOpen ? "is-open" : "is-collapsed")">
     <div class="sidebar-top-actions">
@@ -37,91 +43,86 @@
                    CustomClass="sidebar-search-input"
                    Value="@_searchText"
                    ValueChanged="HandleSearchChanged" />
+
+        <div class="sidebar-filter-pills" role="tablist">
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@FilterPillClass(SessionFilterKind.Active)" OnClick="() => SelectFilter(SessionFilterKind.Active)">
+                @Strings.SidebarFilterActive
+            </CoreButton>
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@FilterPillClass(SessionFilterKind.PinnedOrFavorite)" OnClick="() => SelectFilter(SessionFilterKind.PinnedOrFavorite)">
+                ★ @Strings.SidebarFilterPinnedFav
+            </CoreButton>
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@FilterPillClass(SessionFilterKind.Archived)" OnClick="() => SelectFilter(SessionFilterKind.Archived)">
+                @Strings.SidebarFilterArchived
+            </CoreButton>
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@FilterPillClass(SessionFilterKind.Ephemeral)" OnClick="() => SelectFilter(SessionFilterKind.Ephemeral)">
+                @Strings.SidebarFilterEphemeral
+            </CoreButton>
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="@FilterPillClass(SessionFilterKind.All)" OnClick="() => SelectFilter(SessionFilterKind.All)">
+                @Strings.SidebarFilterAll
+            </CoreButton>
+        </div>
+
+        <div class="sidebar-sort-row">
+            <div class="sidebar-sort-select-wrap">
+                <CoreSelect Value="@_sort.ToString()" ValueChanged="HandleSortChanged" CustomClass="sidebar-sort-select">
+                    <option value="@nameof(SessionSortOrder.UpdatedDesc)">@Strings.SidebarSortUpdatedDesc</option>
+                    <option value="@nameof(SessionSortOrder.CreatedDesc)">@Strings.SidebarSortCreatedDesc</option>
+                    <option value="@nameof(SessionSortOrder.TitleAsc)">@Strings.SidebarSortTitleAsc</option>
+                    <option value="@nameof(SessionSortOrder.MessageCountDesc)">@Strings.SidebarSortMessageCountDesc</option>
+                    <option value="@nameof(SessionSortOrder.TokensDesc)">@Strings.SidebarSortTokensDesc</option>
+                </CoreSelect>
+            </div>
+            <CoreButton Appearance="ControlAppearance.Compact"
+                        CustomClass="@(_workspaceOnly ? "sidebar-ws-toggle is-active" : "sidebar-ws-toggle")"
+                        title="@Strings.SidebarFilterCurrentWorkspace"
+                        aria-label="@Strings.SidebarFilterCurrentWorkspace"
+                        OnClick="ToggleWorkspaceOnly">
+                📁
+            </CoreButton>
+        </div>
+
+        <div class="sidebar-bulk-row">
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="sidebar-bulk-btn" OnClick="ImportSessionsAsync">
+                📥 @Strings.SidebarImportSession
+            </CoreButton>
+            <CoreButton Appearance="ControlAppearance.Compact" CustomClass="sidebar-bulk-btn" OnClick="CleanEmptySessions">
+                🧹 @Strings.SidebarCleanEmpty
+            </CoreButton>
+            @if (_filter == SessionFilterKind.Archived)
+            {
+                <CoreButton Appearance="ControlAppearance.Compact" CustomClass="sidebar-bulk-btn is-danger" OnClick="PurgeArchivedSessions">
+                    🗑 @Strings.SidebarPurgeArchive
+                </CoreButton>
+            }
+        </div>
     </div>
 
     <div class="sidebar-session-list">
-        @if (FilteredSessions.Count == 0)
+        @if (visibleSessions.Count == 0)
         {
             <div class="sidebar-empty">@Strings.SidebarNoSessions</div>
         }
         else
         {
-            @foreach (SessionSummary summary in FilteredSessions)
+            @foreach (SessionSummary summary in visibleSessions)
             {
-                bool isActive = string.Equals(summary.Id, ActiveSessionId, StringComparison.Ordinal);
-                bool isRenaming = string.Equals(summary.Id, _renamingSessionId, StringComparison.Ordinal);
-
-                <div class="sidebar-session-item @(isActive ? "is-active" : "") @(summary.IsLockedByPassword ? "is-locked" : "")"
-                     @key="summary.Id">
-                    @if (isRenaming)
-                    {
-                        <div class="sidebar-rename-box">
-                            <CoreInput Value="@_renameDraft"
-                                       ValueChanged="HandleRenameDraftChanged"
-                                       IsGrouped="false"
-                                       PreventDefaultKeys="@RenameBlockedKeys"
-                                       OnKeyDown="HandleRenameKeyDown"
-                                       CustomClass="sidebar-rename-input" />
-                            <div class="sidebar-rename-actions">
-                                <CoreButton Appearance="ControlAppearance.Compact"
-                                            CustomClass="sidebar-mini-btn"
-                                            OnClick="CommitRename">
-                                    @Strings.ButtonSave
-                                </CoreButton>
-                                <CoreButton Appearance="ControlAppearance.Compact"
-                                            CustomClass="sidebar-mini-btn"
-                                            OnClick="CancelRename">
-                                    @Strings.ButtonCancel
-                                </CoreButton>
-                            </div>
-                        </div>
-                    }
-                    else
-                    {
-                        <div class="sidebar-session-row" @ondblclick="() => BeginRename(summary)">
-                            <CoreButton Appearance="ControlAppearance.Bare"
-                                        IsFullWidth="true"
-                                        CustomClass="sidebar-session-select-btn"
-                                        OnClick="() => HandleSelectSession(summary)">
-                                <div class="sidebar-session-copy">
-                                    <span class="sidebar-session-title">@FormatSessionTitle(summary)</span>
-                                    <div class="sidebar-session-meta">
-                                        <span>@string.Format(Strings.SidebarMessageCount, summary.MessageCount)</span>
-                                        @if (summary.IsEphemeral)
-                                        {
-                                            <CoreChip Text="@Strings.SidebarSessionEphemeral"
-                                                      Background="@AppColors.SurfaceTintAccent"
-                                                      TextColor="@AppColors.TextPrimary"
-                                                      PaddingX="@AppMeasures.Space.Px6"
-                                                      PaddingY="@AppMeasures.Space.Px2"
-                                                      FontSize="@AppMeasures.Font.XSmall" />
-                                        }
-                                        @if (summary.IsLockedByPassword)
-                                        {
-                                            <CoreChip Text="@Strings.SidebarSessionLocked"
-                                                      Background="@AppColors.SurfaceStrong"
-                                                      TextColor="@AppColors.TextWarning"
-                                                      PaddingX="@AppMeasures.Space.Px6"
-                                                      PaddingY="@AppMeasures.Space.Px2"
-                                                      FontSize="@AppMeasures.Font.XSmall" />
-                                        }
-                                    </div>
-                                </div>
-                            </CoreButton>
-
-                            @if (!summary.IsLockedByPassword)
-                            {
-                                <CoreButton Appearance="ControlAppearance.Compact"
-                                            CustomClass="sidebar-rename-trigger"
-                                            aria-label="@Strings.ButtonApply"
-                                            title="@Strings.ButtonApply"
-                                            OnClick="() => BeginRename(summary)">
-                                    ✎
-                                </CoreButton>
-                            }
-                        </div>
-                    }
-                </div>
+                string? snippet = snippetMap is not null && snippetMap.TryGetValue(summary.Id, out string? found) ? found : null;
+                <SessionSidebarItem @key="summary.Id"
+                                    Summary="summary"
+                                    IsActive="@string.Equals(summary.Id, ActiveSessionId, StringComparison.Ordinal)"
+                                    IsRenaming="@string.Equals(summary.Id, _renamingSessionId, StringComparison.Ordinal)"
+                                    IsConfirmingDelete="@string.Equals(summary.Id, _confirmDeleteId, StringComparison.Ordinal)"
+                                    RenameDraft="@_renameDraft"
+                                    SearchSnippet="@snippet"
+                                    OnSelect="HandleSelectSession"
+                                    OnBeginRename="BeginRename"
+                                    OnRenameDraftChanged="HandleRenameDraftChanged"
+                                    OnCommitRename="CommitRename"
+                                    OnCancelRename="CancelRename"
+                                    OnRequestDelete="RequestDelete"
+                                    OnConfirmDelete="ConfirmDelete"
+                                    OnCancelDelete="CancelDelete"
+                                    OnFork="ForkSessionAsync" />
             }
         }
     </div>
@@ -135,48 +136,88 @@
 </aside>
 
 @code {
-    static readonly IReadOnlyList<string> RenameBlockedKeys = ["Enter", "Escape"];
-
     /// <summary>Gets or sets whether the sidebar pane is expanded.</summary>
     [Parameter] public bool IsOpen { get; set; } = true;
 
     /// <summary>Optional callback raised after switching or creating a session.</summary>
     [Parameter] public EventCallback<HarnessSession> OnSessionActivated { get; set; }
 
+    SessionFilterKind _filter = SessionFilterKind.Active;
+    SessionSortOrder _sort = SessionSortOrder.UpdatedDesc;
+    bool _workspaceOnly;
     string _searchText = string.Empty;
     string? _renamingSessionId;
     string _renameDraft = string.Empty;
+    string? _confirmDeleteId;
 
     string? ActiveSessionId => HarnessWorkspaceStore.Shared.ActiveSession?.Id;
-
     bool IsVaultUnlocked => HarnessWorkspaceStore.Shared.IsPasswordVaultUnlocked;
 
     bool ShowVaultLockBadge =>
         string.Equals(Settings.SessionEncryptionMode.Value, nameof(SessionEncryptionMode.UserPassword), StringComparison.OrdinalIgnoreCase) ||
         SessionCryptoService.Shared.HasPasswordSessionFiles();
 
-    IReadOnlyList<SessionSummary> FilteredSessions
-    {
-        get
-        {
-            IReadOnlyList<SessionSummary> all = HarnessWorkspaceStore.Shared.SessionSummaries;
-            if (string.IsNullOrWhiteSpace(_searchText))
-            {
-                return all;
-            }
+    IReadOnlyList<SessionSummary> GetFilteredSessions() =>
+        HarnessWorkspaceStore.Shared.GetFilteredSummaries(_filter, _sort, _searchText, _workspaceOnly);
 
-            string needle = _searchText.Trim();
-            return [.. all.Where(s =>
-                s.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                s.ModelId.Contains(needle, StringComparison.OrdinalIgnoreCase))];
+    Dictionary<string, string>? BuildSnippetMap()
+    {
+        string trimmed = _searchText.Trim();
+        if (trimmed.Length < 2)
+        {
+            return null;
+        }
+
+        IReadOnlyList<SessionSearchHit> hits = TranscriptStore.Shared.SearchSessions(trimmed);
+        Dictionary<string, string> map = new(StringComparer.Ordinal);
+        foreach (SessionSearchHit hit in hits)
+        {
+            if (!string.IsNullOrWhiteSpace(hit.MatchSnippet))
+            {
+                map[hit.SessionId] = hit.MatchSnippet;
+            }
+        }
+
+        return map;
+    }
+
+    string FilterPillClass(SessionFilterKind kind) =>
+        _filter == kind ? "sidebar-filter-pill is-active" : "sidebar-filter-pill";
+
+    void SelectFilter(SessionFilterKind kind)
+    {
+        _filter = kind;
+        _confirmDeleteId = null;
+    }
+
+    void HandleSortChanged(string? value)
+    {
+        if (Enum.TryParse(value, ignoreCase: true, out SessionSortOrder parsed))
+        {
+            _sort = parsed;
         }
     }
 
+    void ToggleWorkspaceOnly() => _workspaceOnly = !_workspaceOnly;
     void HandleSearchChanged(string value) => _searchText = value ?? string.Empty;
-
     void HandleRenameDraftChanged(string value) => _renameDraft = value ?? string.Empty;
-
     void OpenPasswordVault() => WorkspaceModalState.Shared.Open(WorkspaceModalKind.PasswordVault, 0);
+    void CleanEmptySessions() => HarnessWorkspaceStore.Shared.DeleteEmptySessions();
+    void PurgeArchivedSessions() => HarnessWorkspaceStore.Shared.DeleteArchivedSessions();
+
+    async Task ImportSessionsAsync()
+    {
+        IReadOnlyList<string> files = await DesktopWindowBridge.PickFilesAsync(Strings.SidebarImportSession, allowMultiple: true, ".json", ".md");
+        DesktopWindowBridge.RestoreMainWindowFocus();
+        foreach (string file in files)
+        {
+            OperationResult<HarnessSession> imported = await HarnessWorkspaceStore.Shared.ImportSessionFromFileAsync(file);
+            if (imported.Succeeded && imported.Value is not null && OnSessionActivated.HasDelegate)
+            {
+                await OnSessionActivated.InvokeAsync(imported.Value);
+            }
+        }
+    }
 
     async Task CreateStandardSession()
     {
@@ -188,19 +229,13 @@
         }
 
         HarnessSession created = HarnessWorkspaceStore.Shared.CreateNewSession(isEphemeral: false);
-        if (OnSessionActivated.HasDelegate)
-        {
-            await OnSessionActivated.InvokeAsync(created);
-        }
+        if (OnSessionActivated.HasDelegate) await OnSessionActivated.InvokeAsync(created);
     }
 
     async Task CreateEphemeralSession()
     {
         HarnessSession created = HarnessWorkspaceStore.Shared.CreateNewSession(isEphemeral: true);
-        if (OnSessionActivated.HasDelegate)
-        {
-            await OnSessionActivated.InvokeAsync(created);
-        }
+        if (OnSessionActivated.HasDelegate) await OnSessionActivated.InvokeAsync(created);
     }
 
     async Task HandleSelectSession(SessionSummary summary)
@@ -211,40 +246,33 @@
             return;
         }
 
+        _confirmDeleteId = null;
         HarnessSession? loaded = HarnessWorkspaceStore.Shared.SelectSession(summary.Id);
-        if (loaded is not null && OnSessionActivated.HasDelegate)
-        {
-            await OnSessionActivated.InvokeAsync(loaded);
-        }
+        if (loaded is not null && OnSessionActivated.HasDelegate) await OnSessionActivated.InvokeAsync(loaded);
+    }
+
+    async Task ForkSessionAsync(SessionSummary summary)
+    {
+        HarnessSession? forked = await HarnessWorkspaceStore.Shared.ForkSessionAsync(summary.Id);
+        if (forked is not null && OnSessionActivated.HasDelegate) await OnSessionActivated.InvokeAsync(forked);
     }
 
     void BeginRename(SessionSummary summary)
     {
-        if (summary.IsLockedByPassword)
-        {
-            return;
-        }
-
+        if (summary.IsLockedByPassword) return;
+        _confirmDeleteId = null;
         _renamingSessionId = summary.Id;
         _renameDraft = summary.Title;
     }
 
     void CommitRename()
     {
-        if (string.IsNullOrWhiteSpace(_renamingSessionId))
-        {
-            return;
-        }
-
+        if (string.IsNullOrWhiteSpace(_renamingSessionId)) return;
         string targetId = _renamingSessionId;
         string trimmed = _renameDraft.Trim();
         _renamingSessionId = null;
         _renameDraft = string.Empty;
-
-        if (trimmed.Length == 0)
-        {
-            return;
-        }
+        if (trimmed.Length == 0) return;
 
         if (TranscriptStore.Shared.RenameSession(targetId, trimmed))
         {
@@ -264,29 +292,23 @@
         _renameDraft = string.Empty;
     }
 
-    void HandleRenameKeyDown(KeyboardEventArgs args)
+    void RequestDelete(string sessionId)
     {
-        if (string.Equals(args.Key, "Enter", StringComparison.Ordinal))
-        {
-            CommitRename();
-        }
-        else if (string.Equals(args.Key, "Escape", StringComparison.Ordinal))
-        {
-            CancelRename();
-        }
+        _renamingSessionId = null;
+        _confirmDeleteId = sessionId;
     }
 
-    static string FormatSessionTitle(SessionSummary summary) =>
-        string.IsNullOrWhiteSpace(summary.Title) ? Strings.SessionUntitled : summary.Title;
+    void ConfirmDelete(string sessionId)
+    {
+        _confirmDeleteId = null;
+        HarnessWorkspaceStore.Shared.DeleteSession(sessionId);
+    }
+
+    void CancelDelete() => _confirmDeleteId = null;
 
     static string FormatWorkspaceLabel()
     {
         string path = HarnessWorkspaceStore.Shared.ActiveWorkingDirectory;
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return Strings.HeaderNoWorkspace;
-        }
-
-        return path;
+        return string.IsNullOrWhiteSpace(path) ? Strings.HeaderNoWorkspace : path;
     }
 }

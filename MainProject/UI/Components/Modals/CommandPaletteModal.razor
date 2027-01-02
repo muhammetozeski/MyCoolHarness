@@ -1,0 +1,262 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Modals
+@inherits HarnessComponentBase
+@using MyCoolHarness.MainProject.Services.Transcript
+
+<CoreModal IsVisible="@IsVisible"
+           IsDraggable="true"
+           IsResizable="true"
+           ShowBackdrop="true"
+           Title="@Strings.PaletteModalTitle"
+           Icon="⚡"
+           InitialWidth="880"
+           InitialHeight="650"
+           MinWidth="540"
+           MinHeight="420"
+           OnBackdropClick="HandleClose">
+    <HeaderActions>
+        <IconButton Size="@AppMeasures.Size.Px28"
+                    Background="@AppColors.SurfaceNormal"
+                    TextColor="@AppColors.TextPrimary"
+                    Shadow="none"
+                    OnClick="HandleClose"
+                    aria-label="@Strings.ButtonClose"
+                    title="@Strings.ButtonClose">
+            ✕
+        </IconButton>
+    </HeaderActions>
+    <ChildContent>
+        <ModalSharedCss />
+        <CommandPaletteModalCss />
+
+        <div class="hm-shell palette-modal-shell">
+            <div class="hm-tabbar" role="tablist">
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(0)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 0 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(0))">
+                    ⚡ @Strings.PaletteTabCommands
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(1)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 1 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(1))">
+                    📝 @Strings.PaletteTabNotesPrompt
+                </CoreButton>
+                <CoreButton Appearance="ControlAppearance.Bare"
+                            CustomClass="@TabClass(2)"
+                            role="tab"
+                            aria-selected="@(ActiveTab == 2 ? "true" : "false")"
+                            OnClick="@(() => SelectTab(2))">
+                    📊 @Strings.PaletteTabStatsExport
+                </CoreButton>
+            </div>
+
+            @if (ActiveTab == 0)
+            {
+                IReadOnlyList<PaletteCommandItem> matchingCommands = GetFilteredCommands();
+
+                <div class="hm-field">
+                    <CoreInput Placeholder="@Strings.PaletteSearchPlaceholder"
+                               Icon="🔍"
+                               Value="@_commandSearch"
+                               ValueChanged="HandleCommandSearchChanged" />
+                </div>
+
+                <div class="hm-scroll">
+                    @if (matchingCommands.Count == 0)
+                    {
+                        <div class="hm-empty">@Strings.PaletteNoCommands</div>
+                    }
+                    else
+                    {
+                        <div class="palette-cmd-list">
+                            @foreach (PaletteCommandItem cmd in matchingCommands)
+                            {
+                                <div class="palette-cmd-row" @key="cmd.Id">
+                                    <div class="palette-cmd-copy">
+                                        <span class="palette-cmd-icon">@cmd.Icon</span>
+                                        <span class="palette-cmd-label">@cmd.Label</span>
+                                    </div>
+                                    <CoreButton Appearance="ControlAppearance.Compact"
+                                                CustomClass="hm-compact-btn is-primary"
+                                                OnClick="() => ExecuteCommandAsync(cmd)">
+                                        @Strings.PaletteRunCommand
+                                    </CoreButton>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else if (ActiveTab == 1)
+            {
+                <div class="hm-scroll">
+                    @if (HarnessWorkspaceStore.Shared.ActiveSession is not { } session)
+                    {
+                        <div class="hm-empty">@Strings.InspectorNoActiveSession</div>
+                    }
+                    else
+                    {
+                        <CoreCard Background="@AppColors.SurfaceNormal"
+                                  Padding="@($"{AppMeasures.Space.Px14}px")"
+                                  BorderRadius="@($"{AppMeasures.Radius.Medium}px")"
+                                  BackdropFilter="none"
+                                  Shadow="none">
+                            <div class="palette-notes-stack">
+                                <div class="hm-field">
+                                    <span class="hm-label">@Strings.InspectorTagsLabel</span>
+                                    <CoreInput Placeholder="@Strings.InspectorTagsPlaceholder" @bind-Value="_tagsText" />
+                                </div>
+
+                                <div class="hm-field">
+                                    <span class="hm-label">@Strings.InspectorNotesLabel</span>
+                                    <CoreInput Multiline="true"
+                                               Rows="5"
+                                               Placeholder="@Strings.InspectorNotesPlaceholder"
+                                               @bind-Value="_notesText" />
+                                </div>
+
+                                <div class="hm-field">
+                                    <span class="hm-label">@Strings.InspectorCustomPromptLabel</span>
+                                    <CoreInput Multiline="true"
+                                               Rows="5"
+                                               Placeholder="@Strings.InspectorCustomPromptPlaceholder"
+                                               @bind-Value="_customPromptText" />
+                                </div>
+
+                                <div class="hm-row">
+                                    <PrimaryButton Disabled="@session.IsReadOnly" OnClick="SaveNotesAndPrompt">
+                                        @Strings.ButtonSave
+                                    </PrimaryButton>
+                                </div>
+                            </div>
+                        </CoreCard>
+
+                        @if (!string.IsNullOrWhiteSpace(_notesStatus))
+                        {
+                            <div class="hm-banner is-success">@_notesStatus</div>
+                        }
+                    }
+                </div>
+            }
+            else
+            {
+                <SessionInspectorStatsTab />
+            }
+        </div>
+    </ChildContent>
+</CoreModal>
+
+@code {
+    const int MaxTabIndex = 2;
+
+    /// <summary>Controls whether the Command Palette &amp; Session Inspector modal is displayed.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    /// <summary>Invoked when the user closes the modal.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string _commandSearch = string.Empty;
+    string _tagsText = string.Empty;
+    string _notesText = string.Empty;
+    string _customPromptText = string.Empty;
+    string _notesStatus = string.Empty;
+    string? _loadedSessionId;
+    bool _storeSubscribed;
+
+    int ActiveTab => Math.Clamp(WorkspaceModalState.Shared.ActiveModalSubTab, 0, MaxTabIndex);
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        SyncNotesFromActiveSession(force: true);
+        if (!_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged += HandleStoreChanged;
+            _storeSubscribed = true;
+        }
+    }
+
+    void HandleStoreChanged()
+    {
+        SyncNotesFromActiveSession(force: false);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    void SyncNotesFromActiveSession(bool force)
+    {
+        HarnessSession? session = HarnessWorkspaceStore.Shared.ActiveSession;
+        string? id = session?.Id;
+        if (!force && string.Equals(id, _loadedSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _loadedSessionId = id;
+        _tagsText = session is null ? string.Empty : string.Join(", ", session.Tags);
+        _notesText = session?.SessionNotes ?? string.Empty;
+        _customPromptText = session?.CustomSystemPromptOverride ?? string.Empty;
+        _notesStatus = string.Empty;
+    }
+
+    string TabClass(int index) => ActiveTab == index ? "hm-tab-btn is-active" : "hm-tab-btn";
+
+    static void SelectTab(int index) =>
+        WorkspaceModalState.Shared.Open(WorkspaceModalKind.SessionInspector, Math.Clamp(index, 0, MaxTabIndex));
+
+    void HandleCommandSearchChanged(string value) => _commandSearch = value ?? string.Empty;
+
+    IReadOnlyList<PaletteCommandItem> GetFilteredCommands()
+    {
+        IReadOnlyList<PaletteCommandItem> all = CommandPaletteCatalog.BuildCommands();
+        string needle = _commandSearch.Trim();
+        if (needle.Length == 0)
+        {
+            return all;
+        }
+
+        return [.. all.Where(cmd =>
+            cmd.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+            cmd.Keywords.Contains(needle, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    async Task ExecuteCommandAsync(PaletteCommandItem cmd)
+    {
+        await cmd.ExecuteAsync();
+        if (cmd.ClosesModal)
+        {
+            await HandleClose();
+        }
+    }
+
+    void SaveNotesAndPrompt()
+    {
+        string[] tags = _tagsText.Split([',', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (HarnessWorkspaceStore.Shared.UpdateActiveSessionNotesAndPrompt(_notesText, _customPromptText, tags))
+        {
+            _notesStatus = Strings.InspectorSavedNotice;
+        }
+    }
+
+    Task HandleClose()
+    {
+        if (OnClose.HasDelegate) return OnClose.InvokeAsync();
+        WorkspaceModalState.Shared.Close();
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        if (_storeSubscribed)
+        {
+            HarnessWorkspaceStore.Shared.StateChanged -= HandleStoreChanged;
+            _storeSubscribed = false;
+        }
+
+        base.Dispose();
+    }
+}

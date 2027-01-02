@@ -18,6 +18,12 @@
     case WorkspaceModalKind.PasswordVault:
         <PasswordVaultModal IsVisible="true" OnClose="HandleClose" />
         break;
+    case WorkspaceModalKind.PromptLibrary:
+        <PromptLibraryModal IsVisible="true" OnClose="HandleClose" />
+        break;
+    case WorkspaceModalKind.SessionInspector:
+        <CommandPaletteModal IsVisible="true" OnClose="HandleClose" />
+        break;
 }
 
 @code {

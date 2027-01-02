@@ -1,0 +1,69 @@
+@namespace MyCoolHarness.MainProject.UI.Components.Modals
+
+@{
+    string borderDefault = AppColors.GlassBorderDefault.ToRgbaHex(true);
+    string surfaceNormal = AppColors.SurfaceNormal.ToRgbaHex(true);
+    string surfaceSubtle = AppColors.SurfaceSubtle.ToRgbaHex(true);
+    string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
+    string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+}
+
+<style>
+    .inspector-stats-root {
+        min-height: 0;
+    }
+
+    .inspector-stat-card {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px4)px;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
+        background: @surfaceNormal;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Small)px;
+    }
+
+    .inspector-stat-label {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        color: @textMuted;
+        text-transform: uppercase;
+        letter-spacing: @(AppMeasures.Tracking.Normal)px;
+    }
+
+    .inspector-stat-value {
+        font-size: @(AppMeasures.Font.Normal)px;
+        font-weight: @AppMeasures.Weight.Heavy;
+        color: @textPrimary;
+        font-family: @AppMeasures.Font.MonoStack;
+    }
+
+    .inspector-export-stack {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px10)px;
+    }
+
+    .inspector-export-list {
+        display: flex;
+        flex-direction: column;
+        gap: @(AppMeasures.Space.Px6)px;
+    }
+
+    .inspector-export-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: @(AppMeasures.Space.Px8)px;
+        padding: @(AppMeasures.Space.Px8)px @(AppMeasures.Space.Px10)px;
+        background: @surfaceSubtle;
+        border: @(AppMeasures.Border.Thin)px solid @borderDefault;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        flex-wrap: wrap;
+    }
+
+    .inspector-export-label {
+        font-size: @(AppMeasures.Font.Small)px;
+        font-weight: @AppMeasures.Weight.Medium;
+        color: @textPrimary;
+    }
+</style>

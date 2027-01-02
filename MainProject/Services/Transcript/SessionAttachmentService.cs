@@ -206,6 +206,84 @@ public sealed class SessionAttachmentService
         }
     }
 
+    /// <summary>Deletes any persisted disk attachments folder for <paramref name="sessionId"/> and clears its ephemeral RAM entries.</summary>
+    /// <param name="sessionId">Target session identifier.</param>
+    public void DeleteSessionAttachments(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return;
+        }
+
+        string normalizedId = sessionId.Trim();
+        ClearEphemeralSession(normalizedId);
+
+        if (!TranscriptSerializer.IsSafeSessionId(normalizedId))
+        {
+            return;
+        }
+
+        string sessionFolder = Path.Combine(AppPaths.SessionsDirectory, normalizedId);
+        if (!Directory.Exists(sessionFolder))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(sessionFolder, recursive: true);
+            Log($"[INFO] Deleted attachments folder for session '{normalizedId}'.", isRun: IsLogEnabled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"[WARN] Could not delete attachments folder for session '{normalizedId}': {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+        }
+    }
+
+    /// <summary>
+    /// Reads raw bytes from <paramref name="source"/> (RAM or disk) and stores a fresh independent copy inside <paramref name="targetSessionId"/>.
+    /// Used when forking sessions or promoting an ephemeral session onto persistent disk storage.
+    /// </summary>
+    /// <param name="source">Existing attachment descriptor to clone.</param>
+    /// <param name="targetSessionId">Destination session identifier.</param>
+    /// <param name="targetIsEphemeral">When true, stores the clone strictly in RAM; otherwise writes to disk.</param>
+    /// <param name="cancellationToken">Cancellation token guarding asynchronous file persistence.</param>
+    /// <returns>The newly stored attachment descriptor, or null when the source payload could not be read.</returns>
+    public async Task<AttachmentItem?> CloneAttachmentForSessionAsync(
+        AttachmentItem source,
+        string targetSessionId,
+        bool targetIsEphemeral,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetSessionId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryReadBytes(source, out byte[] rawBytes))
+        {
+            Log($"[WARN] Could not read attachment '{source.FileName}' while cloning into session '{targetSessionId}'.", LogLevel.Warning, isRun: IsLogEnabled);
+            return null;
+        }
+
+        try
+        {
+            return await AddAttachmentFromBytesAsync(
+                targetSessionId,
+                targetIsEphemeral,
+                source.FileName,
+                rawBytes,
+                source.MimeType,
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (targetIsEphemeral && rawBytes.Length > 0)
+            {
+                CryptographicOperations.ZeroMemory(rawBytes);
+            }
+        }
+    }
+
     static string SanitizeFileName(string? fileName)
     {
         string baseName = string.IsNullOrWhiteSpace(fileName) ? "attachment" : Path.GetFileName(fileName.Trim());

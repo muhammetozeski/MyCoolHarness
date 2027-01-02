@@ -6,9 +6,27 @@
 @{
     List<string> directGgufPaths = ModalPipeHelpers.SplitUnique(Settings.DirectGgufFilePaths.Value);
     IReadOnlyList<ModelDescriptor> discoveredModels = LlamaServerProcessManager.ScanLocalGgufModels(_modelsDir);
+    IReadOnlyList<LlamaEngineCandidate> detectedEngines = LlamaServerProcessManager.GetAvailableEngines();
     LlamaServerProcessManager server = LlamaServerProcessManager.Shared;
     LlamaServerCapabilities? caps = server.CurrentCapabilities;
     string? pathDetectedExe = LlamaServerProcessManager.TryDetectExecutableInPath();
+    string statusText = server.IsStarting
+        ? Strings.StatusWorking
+        : server.IsHealthy
+            ? (string.IsNullOrWhiteSpace(server.ActiveBackendSummary)
+                ? Strings.SettingsLlamaRunning
+                : $"{Strings.SettingsLlamaRunning} ({server.ActiveBackendSummary})")
+            : Strings.SettingsLlamaStopped;
+    Color statusBg = server.IsStarting
+        ? AppColors.Warning
+        : server.IsHealthy
+            ? AppColors.SuccessDark
+            : AppColors.SurfaceStrong;
+    Color statusFg = server.IsStarting
+        ? AppColors.TextOnWarning
+        : server.IsHealthy
+            ? AppColors.TextOnSuccess
+            : AppColors.TextSecondary;
 }
 
 <div class="hm-shell gguf-tab-root">
@@ -17,8 +35,22 @@
             <div class="gguf-card-stack">
                 <div class="hm-row-between">
                     <h4 class="hm-section-title">@Strings.ProviderLlamaCpp</h4>
-                    <CoreChip Text="@(server.IsProcessRunning ? Strings.SettingsLlamaRunning : Strings.SettingsLlamaStopped)" Background="@(server.IsProcessRunning ? AppColors.SuccessDark : AppColors.SurfaceStrong)" TextColor="@(server.IsProcessRunning ? AppColors.TextOnSuccess : AppColors.TextSecondary)" PaddingX="8" PaddingY="3" FontSize="@AppMeasures.Font.XSmall" />
+                    <CoreChip Text="@statusText" Background="@statusBg" TextColor="@statusFg" PaddingX="8" PaddingY="3" FontSize="@AppMeasures.Font.XSmall" />
                 </div>
+
+                @if (detectedEngines.Count > 0)
+                {
+                    <div class="hm-field">
+                        <span class="hm-label">@Strings.SettingsLlamaDetectedEngines</span>
+                        <CoreSelect Value="@ResolveDetectedEngineSelection(detectedEngines)" ValueChanged="HandleEngineSelected">
+                            <option value="">@Strings.SettingsLlamaEngineCustom</option>
+                            @foreach (LlamaEngineCandidate engine in detectedEngines)
+                            {
+                                <option value="@engine.ExecutablePath">@engine.DisplayLabel — @engine.ExecutablePath</option>
+                            }
+                        </CoreSelect>
+                    </div>
+                }
 
                 <div class="hm-grid-2">
                     <div class="hm-field">
@@ -278,8 +310,29 @@
         return saved.Succeeded ? Succeed(Strings.SettingsSaved) : Fail(string.Format(Strings.ErrorSettingsSave, saved.Error?.Message));
     }
 
+    string ResolveDetectedEngineSelection(IReadOnlyList<LlamaEngineCandidate> engines)
+    {
+        if (string.IsNullOrWhiteSpace(_exePath))
+        {
+            return string.Empty;
+        }
+
+        LlamaEngineCandidate? match = engines.FirstOrDefault(e => string.Equals(e.ExecutablePath, _exePath.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match is null ? string.Empty : match.ExecutablePath;
+    }
+
+    void HandleEngineSelected(string? executablePath)
+    {
+        if (!string.IsNullOrWhiteSpace(executablePath))
+        {
+            _exePath = executablePath.Trim();
+        }
+    }
+
     async Task StartServerAsync()
     {
+        _statusMessage = string.Empty;
+        _statusIsError = false;
         if (!SaveSettingsFromForm()) return;
         IReadOnlyList<ModelDescriptor> models = LlamaServerProcessManager.ScanLocalGgufModels(_modelsDir);
         string targetModel = ResolveSelectedModelPath(models);
@@ -290,7 +343,7 @@
         {
             if (LlamaServerProcessManager.Shared.IsProcessRunning)
                 await LlamaServerProcessManager.Shared.StopServerAsync();
-            (bool ready, LlamaServerCapabilities? caps, string? error) = await LlamaServerProcessManager.Shared.EnsureServerRunningAsync(targetModel, _lifetimeCts.Token);
+            (bool ready, LlamaServerCapabilities? caps, string? error) = await LlamaServerProcessManager.Shared.EnsureServerRunningAsync(targetModel, CancellationToken.None);
             if (ready) Succeed($"{Strings.SettingsLlamaRunning}: {caps?.ModelAlias}");
             else Fail(error ?? Strings.ErrorServerNotRunning);
         }

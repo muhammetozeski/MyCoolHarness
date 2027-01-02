@@ -24,6 +24,7 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
     const bool IsLogEnabled = true;
     const int StagingSlotCount = 2;
     const uint DefaultSubresource = 0;
+    const long CaptureRetryCooldownMs = 3000;
 
     static readonly Guid CaptureItemIid = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
     static readonly Guid Texture2DIid = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
@@ -47,7 +48,8 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
     nint GpuCachePointer;
 
     int WriteSlot, TextureWidth, TextureHeight, LastCursorX, LastCursorY;
-    bool StagingPrimed, IsClickThrough, WasAnyMouseButtonDown, MouseDownStartedInsideWindow, Disposed;
+    long NextCaptureRetryTick;
+    bool StagingPrimed, IsClickThrough, WasAnyMouseButtonDown, MouseDownStartedInsideWindow, Disposed, CaptureFailureLogged;
     volatile byte ActiveMinimumClickableAlpha;
     volatile bool CaptureRunning;
     byte LastAlpha = byte.MaxValue;
@@ -276,11 +278,20 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
 
     void EnsureCaptureStarted()
     {
-        if (CaptureRunning || Disposed || WinrtDevice is null) return;
+        if (CaptureRunning || Disposed || WinrtDevice is null || Environment.TickCount64 < NextCaptureRetryTick) return;
         try
         {
             CaptureItem = CreateCaptureItemForWindow((nint)WindowHandle);
-            if (CaptureItem is null) return;
+            if (CaptureItem is null)
+            {
+                NextCaptureRetryTick = Environment.TickCount64 + CaptureRetryCooldownMs;
+                if (!CaptureFailureLogged)
+                {
+                    CaptureFailureLogged = true;
+                    Log("[PixelHitTestEngine] EnsureCaptureStarted failed: CreateCaptureItemForWindow returned null; retrying after cooldown.", LogLevel.Warning, isRun: IsLogEnabled);
+                }
+                return;
+            }
 
             SizeInt32 size = CaptureItem.Size;
             FramePool = Direct3D11CaptureFramePool.CreateFreeThreaded(WinrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
@@ -296,12 +307,35 @@ internal sealed unsafe class PixelHitTestEngine : IDisposable
             _ = TryDisableCaptureBorder(CaptureSession);
             CaptureSession.StartCapture();
             CaptureRunning = true;
+            NextCaptureRetryTick = 0;
+            if (CaptureFailureLogged)
+            {
+                CaptureFailureLogged = false;
+                Log("[PixelHitTestEngine] WGC capture recovered.", isRun: IsLogEnabled);
+            }
             Log($"[PixelHitTestEngine] WGC capture started; size={size.Width}x{size.Height}.", isRun: IsLogEnabled);
         }
         catch (Exception ex)
         {
-            Log($"[PixelHitTestEngine] EnsureCaptureStarted failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            NextCaptureRetryTick = Environment.TickCount64 + CaptureRetryCooldownMs;
+            CleanupPartialCapture();
+            if (!CaptureFailureLogged)
+            {
+                CaptureFailureLogged = true;
+                Log($"[PixelHitTestEngine] EnsureCaptureStarted failed: {ex.Message}", LogLevel.Warning, isRun: IsLogEnabled);
+            }
         }
+    }
+
+    void CleanupPartialCapture()
+    {
+        try { CaptureSession?.Dispose(); }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException) { }
+        try { FramePool?.Dispose(); }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException) { }
+        CaptureSession = null;
+        FramePool = null;
+        CaptureItem = null;
     }
 
     void RecreateGpuCacheTexture(int width, int height)

@@ -7,11 +7,12 @@ Bu belge, `LlamaServerProcessManager` (`MainProject/Services/Providers/LlamaServ
 - `llama-server.exe` ve `.gguf` dosya yolları koda asla sabit yazılmaz; kullanıcı `Settings.LlamaServerExecutablePath` ve `Settings.GgufModelsDirectory` üzerinden seçer (`TryDetectExecutableInPath()` yalnızca ortam değişkeni `PATH` tarar).
 - Başlatılan her `llama-server.exe` süreci `DesktopWindowBridge.RegisterChildProcess` üzerinden `ProcessJobTracker` Win32 Job Object'ine (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) bağlanır; ana uygulama kapandığında yetim süreç kalmaz.
 
-## 2. Doğrulanmış CLI Bayrakları
+## 2. Harici GPU Keşfi, `--fit on` Kısmi VRAM Yükleme ve Çok Aşamalı Kurtarma
 
 - **Açık Port Zorunluluğu:** Güncel `llama-server.exe` derlemelerinde varsayılan port `8080` yerine `9931` olabildiği için `--host 127.0.0.1 --port <Settings.LlamaServerPort>` daima açıkça verilir.
-- **Çekirdek Bayraklar:** `-m <modelPath> --host 127.0.0.1 --port <port> -c <ctx> -ngl <gpuLayers> -np 1 --jinja --cache-reuse <tokens> --slots --reasoning-format deepseek`.
-- **Düşük VRAM Uyarısı:** 4 GB VRAM GPU'larda model boyutu VRAM'i aştığında `-ngl auto` `ggml_vulkan: device lost` üretebilir; `LlamaServerProcessManager` son `stderr` satırlarını arabellekte tutup erken çıkışta doğrudan teşhis olarak iletir.
+- **Dinamik Motor ve Harici GPU Seçimi (`LlamaServerDeviceProbe`):** Kişisel yol sabitlenmeden sistemdeki `CUDA`, `Vulkan`, `LoyalPatchedVulkan` ve `CPU` `llama-server.exe` ikilileri taranır (`loyal*` modellerinde `LoyalPatchedVulkan`, diğerlerinde `CUDA` önceliklidir). `--list-devices` çıktısı önbellekli okunarak paylaşımlı RAM raporlayan dahili iGPU (`Intel UHD/Iris`) yerine harici GPU (`NVIDIA`/`AMD Radeon RX`/`Arc`) cihaz sırasından (`0` veya `1`) bağımsız seçilir ve Vulkan modunda `GGML_VK_VISIBLE_DEVICES` ile izole edilir.
+- **Kısmi VRAM Doldurma (`--fit on`):** `LlamaGpuLayers == "auto"` iken `-ngl auto` **gönderilmez** (çünkü `-ngl` açık verildiğinde `llama-server` katman sayısını VRAM'e göre kırpmaz); bunun yerine `--fit on --fit-ctx 4096 --batch-size 512 --ubatch-size 256 --flash-attn on -ctk q8_0 -ctv q8_0` ve motora uygun `--fit-target` (`CUDA: 384 MiB`, `Vulkan WDDM: 768 MiB`) verilerek 4 GB VRAM sınıfı kartlarda dahi 4.4+ GB modellerin sığan tüm katmanları VRAM'e yüklenir.
+- **4 Aşamalı GPU-Öncelikli Kurtarma ve GGUF Doğrulama:** Birincil motor erken çıkarsa (örn. Pascal Vulkan `device lost`) sırasıyla (2) alternatif `CUDA` motoru (yine GPU VRAM üzerinde), (3) geniş marjlı `q4_0` KV önbellekli GPU planı ve (4) son çare `-ngl 0` CPU planı denenir. `IsValidPrimaryGgufFile` 4 bayt `GGUF` sihirli başlığı olmayan/0 bayt dosyaları ve `00002+` çok parçalı devam shard'larını eler. `LlamaCppProvider`, `reasoning_effort` alanını yalnızca `SupportsReasoningEffort == true` iken gönderir ve yetim `</think>` etiketlerini `ThinkTagStreamSanitizer` ile temizler.
 
 ## 3. Yetenek Keşfi ve KV Önbellek Yeniden Kullanımı
 

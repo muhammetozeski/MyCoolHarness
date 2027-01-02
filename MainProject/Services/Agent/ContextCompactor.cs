@@ -14,6 +14,7 @@ public static class ContextCompactor
     const int VisualImageTokenEstimate = 258;
     const int NonImageAttachmentTokenEstimate = 40;
     const int DefaultKeepRecentMessages = 8;
+    const int ManualKeepRecentMessages = 4;
     const int MaxSnippetCharsPerMessage = 280;
     const int MaxSummaryTotalChars = 6_000;
 
@@ -97,6 +98,40 @@ public static class ContextCompactor
             return false;
         }
 
+        _ = ApplyCompactionAt(session, splitIndex, systemPrompt, beforeTokens);
+        return true;
+    }
+
+    /// <summary>Forces immediate compaction of older transcript turns regardless of token threshold.</summary>
+    /// <param name="session">Session whose <see cref="HarnessSession.Messages"/> list will be compacted.</param>
+    /// <param name="keepRecentMessages">Minimum number of trailing messages preserved verbatim.</param>
+    /// <param name="systemPrompt">Optional compiled system prompt included in token estimates.</param>
+    /// <returns>Compaction status, token counts before and after compaction, and count of folded messages.</returns>
+    public static (bool Compacted, int BeforeTokens, int AfterTokens, int FoldedCount) CompactNow(
+        HarnessSession session,
+        int keepRecentMessages = ManualKeepRecentMessages,
+        string systemPrompt = "")
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        string safePrompt = systemPrompt ?? string.Empty;
+        int beforeTokens = EstimateSessionTokens(session, safePrompt);
+        if (keepRecentMessages < 1 || session.Messages.Count <= keepRecentMessages + 1)
+        {
+            return (false, beforeTokens, beforeTokens, 0);
+        }
+
+        int splitIndex = FindSafeSplitIndex(session.Messages, session.Messages.Count - keepRecentMessages);
+        if (splitIndex <= 0)
+        {
+            return (false, beforeTokens, beforeTokens, 0);
+        }
+
+        int afterTokens = ApplyCompactionAt(session, splitIndex, safePrompt, beforeTokens);
+        return (true, beforeTokens, afterTokens, splitIndex);
+    }
+
+    static int ApplyCompactionAt(HarnessSession session, int splitIndex, string systemPrompt, int beforeTokens)
+    {
         string summaryText = BuildSummaryText(session.Messages, splitIndex);
         ChatMessage summaryMessage = new()
         {
@@ -113,7 +148,7 @@ public static class ContextCompactor
 
         int afterTokens = EstimateSessionTokens(session, systemPrompt);
         Log($"[ContextCompactor] Compacted {splitIndex} message(s) for session '{session.Id}': ~{beforeTokens} -> ~{afterTokens} tokens.", isRun: IsLogEnabled);
-        return true;
+        return afterTokens;
     }
 
     static int FindSafeSplitIndex(List<ChatMessage> messages, int proposedIndex)

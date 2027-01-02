@@ -6,6 +6,8 @@
     string textPrimary = AppColors.TextPrimary.ToRgbaHex(true);
     string textSecondary = AppColors.TextSecondary.ToRgbaHex(true);
     string textMuted = AppColors.TextMuted.ToRgbaHex(true);
+    string textOnAccent = AppColors.TextOnAccent.ToRgbaHex(true);
+    string textDanger = AppColors.TextDanger.ToRgbaHex(true);
     string controlBg = AppColors.Control.ToRgbaHex(true);
     string controlHover = AppColors.ControlHover.ToRgbaHex(true);
     string controlBorder = AppColors.ControlBorder.ToRgbaHex(true);
@@ -35,8 +37,8 @@
     .sidebar-top-actions {
         display: flex;
         flex-direction: column;
-        gap: @(AppMeasures.Space.Px8)px;
-        padding: @(AppMeasures.Space.Px12)px;
+        gap: @(AppMeasures.Space.Px6)px;
+        padding: @(AppMeasures.Space.Px10)px @(AppMeasures.Space.Px12)px;
         border-bottom: @(AppMeasures.Border.Thin)px solid @border;
         flex-shrink: 0;
     }
@@ -89,6 +91,94 @@
         font-size: @(AppMeasures.Font.Small)px;
     }
 
+    .sidebar-filter-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .sidebar-filter-pill {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px6)px;
+        border-radius: @(AppMeasures.Radius.Pill)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+    }
+
+    .sidebar-filter-pill:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .sidebar-filter-pill.is-active {
+        background: @primary;
+        border-color: @primary;
+        color: @textOnAccent;
+    }
+
+    .sidebar-sort-row {
+        display: flex;
+        align-items: center;
+        gap: @(AppMeasures.Space.Px6)px;
+    }
+
+    .sidebar-sort-select-wrap {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .sidebar-sort-select {
+        width: @(AppMeasures.Percent.Full)%;
+        font-size: @(AppMeasures.Font.XSmall)px;
+        min-height: @(AppMeasures.Size.Px28)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px6)px;
+    }
+
+    .sidebar-ws-toggle {
+        width: @(AppMeasures.Size.Px28)px;
+        height: @(AppMeasures.Size.Px28)px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @controlBg;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+        flex-shrink: 0;
+    }
+
+    .sidebar-ws-toggle.is-active {
+        background: @primary;
+        border-color: @primary;
+        color: @textOnAccent;
+    }
+
+    .sidebar-bulk-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: @(AppMeasures.Space.Px4)px;
+    }
+
+    .sidebar-bulk-btn {
+        font-size: @(AppMeasures.Font.XSmall)px;
+        padding: @(AppMeasures.Space.Px2)px @(AppMeasures.Space.Px6)px;
+        border-radius: @(AppMeasures.Radius.Px6)px;
+        background: @surfaceSubtle;
+        border: @(AppMeasures.Border.Thin)px solid @controlBorder;
+        color: @textSecondary;
+    }
+
+    .sidebar-bulk-btn:hover {
+        background: @controlHover;
+        color: @textPrimary;
+    }
+
+    .sidebar-bulk-btn.is-danger {
+        color: @textDanger;
+    }
+
     .sidebar-session-list {
         flex: 1;
         min-height: 0;
@@ -120,13 +210,6 @@
     .sidebar-session-item.is-active {
         background: @surfaceElevated;
         border-color: @primary;
-    }
-
-    .sidebar-session-row {
-        display: flex;
-        align-items: center;
-        gap: @(AppMeasures.Space.Px4)px;
-        padding: @(AppMeasures.Space.Px6)px @(AppMeasures.Space.Px8)px;
     }
 
     .sidebar-session-select-btn {
@@ -161,18 +244,6 @@
         font-size: @(AppMeasures.Font.XSmall)px;
         color: @textMuted;
         flex-wrap: wrap;
-    }
-
-    .sidebar-rename-trigger {
-        width: @(AppMeasures.Size.Px24)px;
-        height: @(AppMeasures.Size.Px24)px;
-        padding: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: @(AppMeasures.Font.XSmall)px;
-        border-radius: @(AppMeasures.Radius.Px4)px;
-        flex-shrink: 0;
     }
 
     .sidebar-rename-box {

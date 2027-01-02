@@ -158,7 +158,7 @@ static class AiStudioDomScripts
     internal const string ListAvailableModelsJs = """
         (async () => {
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-          const waitUntil = async (fn, timeoutMs = 6000, stepMs = 150) => {
+          const waitUntil = async (fn, timeoutMs = 6000, stepMs = 100) => {
             const started = performance.now();
             while (performance.now() - started < timeoutMs) {
               const value = fn();
@@ -169,15 +169,21 @@ static class AiStudioDomScripts
           };
           const openBtn = await waitUntil(() => document.querySelector('ms-model-selector button.model-selector-card-button'), 6000, 150);
           if (!openBtn) return { ok: false, models: [] };
-          openBtn.click(); await sleep(500);
+          openBtn.click();
+          await waitUntil(() => document.querySelectorAll('ms-model-carousel-row').length > 0, 5000, 100);
           const allChip = Array.from(document.querySelectorAll('.cdk-overlay-container button')).find(b => b.innerText.trim() === 'All');
-          if (allChip) { allChip.click(); await sleep(400); }
+          if (allChip) {
+            allChip.click();
+            await sleep(250);
+            await waitUntil(() => document.querySelectorAll('ms-model-carousel-row').length > 0, 4000, 100);
+          }
           const models = Array.from(document.querySelectorAll('ms-model-carousel-row')).map(row => {
             const idAttr = row.querySelector('button.content-button')?.id || '';
             const idFromAttr = idAttr.startsWith('model-carousel-row-models/') ? idAttr.slice('model-carousel-row-models/'.length) : null;
-            const id = idFromAttr || row.querySelector('.model-subtitle')?.innerText?.trim() || '';
+            const subtitle = row.querySelector('.model-subtitle')?.innerText?.trim() || '';
+            const id = idFromAttr || subtitle;
             const title = row.querySelector('.model-title-text')?.innerText?.trim() || id;
-            return { id, title, selected: row.classList.contains('selected') };
+            return { id, title, subtitle, selected: row.classList.contains('selected') };
           }).filter(item => item.id);
           const closeBtn = document.querySelector('.cdk-overlay-container button[aria-label="Close panel"], .cdk-overlay-container button[aria-label*="Close"]');
           if (closeBtn) { closeBtn.click(); await sleep(200); }
@@ -188,23 +194,92 @@ static class AiStudioDomScripts
     const string SelectModelFunctionJs = """
         async function selectModel(modelId) {
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-          const current = document.querySelector('ms-model-selector [data-test-id="model-name"]')?.innerText?.trim();
-          if (current === modelId) return { ok: true, activeId: current, changed: false };
-          document.querySelector('ms-model-selector button.model-selector-card-button')?.click();
-          await sleep(500);
-          let rowBtn = document.querySelector(`button[id="model-carousel-row-models/${CSS.escape(modelId)}"]`);
-          if (!rowBtn) {
-            const allChip = Array.from(document.querySelectorAll('.cdk-overlay-container button')).find(b => b.innerText.trim() === 'All');
-            if (allChip) { allChip.click(); await sleep(400); rowBtn = document.querySelector(`button[id="model-carousel-row-models/${CSS.escape(modelId)}"]`); }
-          }
-          if (!rowBtn) {
+          const waitUntil = async (fn, timeoutMs = 5000, stepMs = 100) => {
+            const started = performance.now();
+            while (performance.now() - started < timeoutMs) {
+              const value = fn();
+              if (value) return value;
+              await sleep(stepMs);
+            }
+            return null;
+          };
+          const cleanId = String(modelId || '').replace(/^models\//i, '').trim();
+          const norm = s => String(s || '').toLowerCase().replace(/^models\//, '').replace(/[^a-z0-9]+/g, ' ').trim();
+          const tokens = s => norm(s).split(' ').filter(t => t && t !== '4');
+          const tokensMatch = (a, b) => {
+            const ta = tokens(a), tb = tokens(b);
+            return ta.length > 0 && ta.length === tb.length && ta.every((t, i) => t === tb[i]);
+          };
+          const readUrlModel = () => {
+            try { return (new URL(location.href).searchParams.get('model') || '').replace(/^models\//i, '').trim(); }
+            catch { return ''; }
+          };
+          const readActiveName = () => document.querySelector('ms-model-selector [data-test-id="model-name"]')?.innerText?.trim() || '';
+          const closeOverlay = async () => {
             const closeBtn = document.querySelector('.cdk-overlay-container button[aria-label="Close panel"], .cdk-overlay-container button[aria-label*="Close"]');
-            if (closeBtn) closeBtn.click();
-            return { ok: false, error: 'model_not_found', activeId: current || '' };
+            if (closeBtn) { closeBtn.click(); await sleep(150); }
+          };
+          const urlModel = readUrlModel();
+          const currentName = readActiveName();
+          const cardText = document.querySelector('ms-model-selector button.model-selector-card-button')?.innerText?.trim() || '';
+          const exactCardLine = cardText.split(/\r?\n/).some(line => line.trim().toLowerCase() === cleanId.toLowerCase());
+          if ((urlModel && urlModel.toLowerCase() === cleanId.toLowerCase()) ||
+              (currentName && currentName.toLowerCase() === cleanId.toLowerCase()) || exactCardLine) {
+            return { ok: true, activeId: currentName || urlModel || cleanId, changed: false };
           }
-          rowBtn.click(); await sleep(600);
-          const activeId = document.querySelector('ms-model-selector [data-test-id="model-name"]')?.innerText?.trim() || '';
-          return { ok: activeId === modelId, activeId, changed: true };
+          const openBtn = document.querySelector('ms-model-selector button.model-selector-card-button');
+          if (!openBtn) return { ok: false, error: 'model_selector_button_not_found', activeId: currentName };
+          openBtn.click();
+          await waitUntil(() => document.querySelectorAll('ms-model-carousel-row').length > 0, 5000, 100);
+          const findRow = () => {
+            const exactBtn = document.querySelector(`button[id="model-carousel-row-models/${CSS.escape(cleanId)}"]`);
+            if (exactBtn) return exactBtn.closest('ms-model-carousel-row');
+            const rows = Array.from(document.querySelectorAll('ms-model-carousel-row'));
+            const targetNorm = norm(cleanId);
+            const extract = row => {
+              const btn = row.querySelector('button.content-button');
+              const rowId = (btn?.id || '').replace(/^model-carousel-row-models\//i, '').trim();
+              const sub = row.querySelector('.model-subtitle')?.innerText?.trim() || '';
+              const title = row.querySelector('.model-title-text')?.innerText?.trim() || '';
+              return { row, rowId, sub, title };
+            };
+            const items = rows.map(extract);
+            const exactNorm = items.find(i => norm(i.rowId) === targetNorm || norm(i.sub) === targetNorm || norm(i.title) === targetNorm);
+            if (exactNorm) return exactNorm.row;
+            const tokMatch = items.find(i => tokensMatch(i.rowId, cleanId) || tokensMatch(i.sub, cleanId) || tokensMatch(i.title, cleanId));
+            return tokMatch ? tokMatch.row : null;
+          };
+          let row = findRow();
+          if (!row) {
+            const allChip = Array.from(document.querySelectorAll('.cdk-overlay-container button')).find(b => b.innerText.trim() === 'All');
+            if (allChip) { allChip.click(); await sleep(400); row = findRow(); }
+          }
+          const rowBtn = row?.querySelector('button.content-button') || row;
+          if (!row || !rowBtn) {
+            await closeOverlay();
+            return { ok: false, error: 'model_not_found', activeId: currentName || urlModel };
+          }
+          const expectedTitle = row.querySelector('.model-title-text')?.innerText?.trim() || '';
+          const expectedSub = row.querySelector('.model-subtitle')?.innerText?.trim() || '';
+          const expectedRowId = (rowBtn.id || '').replace(/^model-carousel-row-models\//i, '').trim();
+          const expectedList = [expectedTitle, expectedSub, expectedRowId, cleanId].filter(Boolean);
+          rowBtn.click();
+          const matched = await waitUntil(() => {
+            const activeText = readActiveName();
+            const curUrl = readUrlModel();
+            const nameMatch = activeText && expectedList.some(exp =>
+              activeText.toLowerCase() === exp.toLowerCase() || norm(activeText) === norm(exp) || tokensMatch(activeText, exp));
+            const urlMatch = curUrl && ((expectedRowId && curUrl.toLowerCase() === expectedRowId.toLowerCase()) || curUrl.toLowerCase() === cleanId.toLowerCase());
+            return (nameMatch || urlMatch) ? { activeText, curUrl } : null;
+          }, 4000, 100);
+          await closeOverlay();
+          const finalActive = matched?.activeText || readActiveName() || expectedRowId;
+          return {
+            ok: !!matched,
+            activeId: finalActive,
+            changed: true,
+            error: matched ? null : 'selection_did_not_stick:' + finalActive
+          };
         }
         """;
 
@@ -220,9 +295,32 @@ static class AiStudioDomScripts
             const selector = document.querySelector('ms-thinking-level-setting mat-select');
             if (selector) {
               selector.click(); await sleep(300);
-              const opt = Array.from(document.querySelectorAll('.mat-mdc-select-panel mat-option')).find(i => i.innerText.trim().toLowerCase() === settings.thinkingLevel.toLowerCase());
-              if (opt) { opt.click(); await sleep(250); result.thinkingLevel = document.querySelector('ms-thinking-level-setting mat-select .mat-mdc-select-min-line')?.innerText?.trim() || null; }
-              else { document.body.click(); await sleep(150); result.warnings.push('thinking_option_not_found:' + settings.thinkingLevel); }
+              const options = Array.from(document.querySelectorAll('.mat-mdc-select-panel mat-option'));
+              const req = String(settings.thinkingLevel).trim().toLowerCase();
+              const fallbackMap = {
+                xhigh: ['xhigh', 'high', 'medium', 'low'],
+                high: ['high', 'medium', 'low'],
+                medium: ['medium', 'high', 'low'],
+                low: ['low', 'minimal', 'medium'],
+                minimal: ['minimal', 'low', 'off'],
+                off: ['off', 'minimal', 'low']
+              };
+              const candidates = fallbackMap[req] || [req, 'high', 'medium', 'low'];
+              let opt = null;
+              for (const cand of candidates) {
+                opt = options.find(i => i.innerText.trim().toLowerCase() === cand) || options.find(i => i.innerText.trim().toLowerCase().startsWith(cand));
+                if (opt) break;
+              }
+              if (opt) {
+                const chosen = opt.innerText.trim();
+                opt.click(); await sleep(250);
+                result.thinkingLevel = document.querySelector('ms-thinking-level-setting mat-select .mat-mdc-select-min-line')?.innerText?.trim() || chosen;
+                if (chosen.toLowerCase() !== req) result.warnings.push('thinking_fallback:' + settings.thinkingLevel + '->' + chosen);
+              } else {
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+                document.body.click(); await sleep(150);
+                result.warnings.push('thinking_option_not_found:' + settings.thinkingLevel);
+              }
             } else { result.warnings.push('thinking_selector_not_present'); }
           }
           if (settings && settings.maxOutputTokens != null) {
@@ -230,7 +328,14 @@ static class AiStudioDomScripts
             if (adv && adv.getAttribute('aria-expanded') !== 'true') { adv.click(); await sleep(300); }
             const input = document.querySelector('ms-run-settings input[name="maxOutputTokens"]');
             if (input) {
-              input.focus(); input.select(); document.execCommand('insertText', false, String(settings.maxOutputTokens));
+              const requested = Number(settings.maxOutputTokens);
+              const minAttr = Number(input.min);
+              const maxAttr = Number(input.max);
+              const minBound = Number.isFinite(minAttr) && minAttr > 0 ? minAttr : 1;
+              const maxBound = Number.isFinite(maxAttr) && maxAttr > 0 ? maxAttr : requested;
+              const clamped = Math.min(Math.max(requested, minBound), maxBound);
+              if (clamped !== requested) result.warnings.push('max_output_tokens_clamped:' + requested + '->' + clamped);
+              input.focus(); input.select(); document.execCommand('insertText', false, String(clamped));
               input.dispatchEvent(new Event('change', { bubbles: true })); input.blur(); await sleep(150); result.maxOutputTokens = input.value;
             } else { result.warnings.push('max_output_tokens_not_present'); }
           }

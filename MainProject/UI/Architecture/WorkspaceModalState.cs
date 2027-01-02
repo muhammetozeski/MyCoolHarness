@@ -14,7 +14,11 @@ public enum WorkspaceModalKind
     /// <summary>Tracked child processes and server status monitor modal.</summary>
     ProcessMonitor,
     /// <summary>Session encryption password vault unlock and setup modal.</summary>
-    PasswordVault
+    PasswordVault,
+    /// <summary>Reusable built-in and custom prompt templates library modal.</summary>
+    PromptLibrary,
+    /// <summary>Command palette, session notes/prompt override, and statistics/export inspector modal.</summary>
+    SessionInspector
 }
 
 /// <summary>Shared reactive state tracking the active workspace modal and its selected sub-tab index.</summary>
@@ -33,6 +37,21 @@ public sealed class WorkspaceModalState
 
     /// <summary>Raised whenever <see cref="ActiveModal"/> or <see cref="ActiveModalSubTab"/> changes.</summary>
     public event Action? Changed;
+
+    /// <summary>Raised when a modal or message card requests inserting text directly into the composer.</summary>
+    public event Action<string>? ComposerInsertRequested;
+
+    /// <summary>Requests that the active composer append or populate <paramref name="text"/> and restore focus.</summary>
+    /// <param name="text">Text snippet or expanded prompt template to insert.</param>
+    public void RequestComposerInsert(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        ComposerInsertRequested?.Invoke(text);
+    }
 
     /// <summary>Opens the specified modal at the requested sub-tab index.</summary>
     /// <param name="kind">Modal to display.</param>

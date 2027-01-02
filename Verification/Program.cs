@@ -56,11 +56,12 @@ static class Program
         RuntimeTestSummary core = await RuntimeVerificationTests.RunAllAsync();
         RuntimeTestSummary features = await FeatureAndRegressionTests.RunAllAsync();
         RuntimeTestSummary providers = await ProviderAndCryptoTests.RunAllAsync();
+        RuntimeTestSummary upgrades = await SessionAndGgufUpgradeTests.RunAllAsync();
 
-        List<string> lines = [.. core.Lines, .. features.Lines, .. providers.Lines];
+        List<string> lines = [.. core.Lines, .. features.Lines, .. providers.Lines, .. upgrades.Lines];
         return new RuntimeTestSummary(
-            core.Passed + features.Passed + providers.Passed,
-            core.Failed + features.Failed + providers.Failed,
+            core.Passed + features.Passed + providers.Passed + upgrades.Passed,
+            core.Failed + features.Failed + providers.Failed + upgrades.Failed,
             lines);
     }
 
